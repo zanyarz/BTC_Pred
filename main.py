@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from dataclasses import replace
 from framework.data_selection import latest_dataset, model_dataset
-from config import Config, ACTIVATIONS, load_config, parser_defaults
+from config import Config, ACTIVATIONS, MONITORS, load_config, parser_defaults
 from framework.losses import LOSS_NAMES
 from framework.data_loader import load_data, inspect_data
 
@@ -144,6 +144,9 @@ if __name__ == '__main__':
     p.add_argument('--train', action='store_true')
     p.add_argument('--epochs', type=int, default=Config().epochs)
     p.add_argument('--batch-size', type=int, default=Config().batch_size)
+    p.add_argument('--checkpoint-monitor', choices=MONITORS, default=Config().checkpoint_monitor)
+    p.add_argument('--lr-monitor', choices=MONITORS, default=Config().lr_monitor)
+    p.add_argument('--early-stopping-monitor', choices=MONITORS, default=Config().early_stopping_monitor)
     p.add_argument('--patience', type=int, default=Config().patience)
     p.add_argument('--learning-rate', type=float, default=Config().learning_rate)
     p.add_argument('--loss', choices=LOSS_NAMES, default=Config().loss, help='Training objective for expert models; online sessions inherit saved expert losses')
@@ -306,7 +309,7 @@ if __name__ == '__main__':
     elif args.model_id and not (args.live or args.load or args.resume): p.error('--model-id requires load, resume, evaluation or live')
     if args.from_scratch or args.resume: args.train=True
     args.prepare = args.prepare or args.train
-    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs)
+    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs)
     if args.suite:
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment

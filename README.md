@@ -211,6 +211,9 @@ warmup_epochs: 5
 batch_size: 128
 epochs: 200
 patience: 50
+checkpoint_monitor: val_mae
+early_stopping_monitor: val_mae
+lr_monitor: val_mae
 shuffle: true
 target: absolute
 feature_set: extended_price
@@ -280,6 +283,8 @@ Combine dimensions as needed:
 ```bash
 python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
 ```
+
+Checkpoint selection, early stopping and plateau LR scheduling default to `val_mae` (scaled target MAE), independently of the training loss. All three accept `val_loss`, `val_mae`, and `val_price_mae` (USD MAE reconstructed from validation predictions for every target type). Price MAE is logged every epoch and requires an additional validation inference pass. The saved `model.keras` is reloaded from the best checkpoint. On resume the parent model is re-evaluated on the same validation data and retained unless a new epoch improves the selected checkpoint metric. Global epoch counts are recorded; older parent summaries without global counts use their recorded session count. Resume continues from the parent's best model and optimizer, with a new session learning-rate schedule and patience counters (not exact interruption recovery). Early stopping uses the parent score as a baseline. If a monitor changes, only the retained parent model and new epochs can be compared, not discarded historical weights. Existing models are not modified. Suites forward all three monitors. `lr_monitor` affects plateau only.
 
 The suite trains one fresh model per unique Cartesian combination (16 in the second example). Omitted dimensions inherit the effective configuration, including `--loss` when `--suite-losses` is absent. Explicit suite dimensions appear in child experiment labels (for example `run02_loss_huber`). Each child is evaluated on validation data, and results are ranked by common USD MAE, not by training loss. The graphical Command Builder accepts space-separated loss identifiers and shows the model count; the Command Center includes ready-to-run examples. Suite options require `--suite`.
 
@@ -474,6 +479,9 @@ The following are the baseline `main.yaml` settings (MSE is the implicit default
 | `batch_size` | `--batch-size` | `128` |
 | `epochs` | `--epochs` | `200` |
 | `patience` | `--patience` | `50` |
+| `checkpoint_monitor` | `--checkpoint-monitor` | `val_mae` |
+| `early_stopping_monitor` | `--early-stopping-monitor` | `val_mae` |
+| `lr_monitor` | `--lr-monitor` | `val_mae` |
 | `shuffle` | `--shuffle / --no-shuffle` | `true` |
 | `target` | `--target` | `absolute` |
 | `feature_set` | `--features` | `extended_price` |

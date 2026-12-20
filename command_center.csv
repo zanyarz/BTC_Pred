@@ -152,3 +152,7 @@ number,description,command
 151,Compare all nine losses on a fixed profile,python main.py --config run02 --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
 152,Compare losses across multiple seeds with calibration,python main.py --config run01 --suite --suite-losses mse huber --suite-seeds 42 43 44 --suite-calibrate --exp-name loss_seed
 153,Compare features normalization seeds and losses,python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
+154,Train with MAE-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_mae --early-stopping-monitor val_mae
+155,Use legacy loss-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_loss --early-stopping-monitor val_loss
+156,Monitor actual USD price MAE,python main.py --config run01 --from-scratch --checkpoint-monitor val_price_mae --early-stopping-monitor val_price_mae
+157,Plateau scheduling with USD MAE,python main.py --config run01 --from-scratch --lr-scheduler plateau --lr-monitor val_price_mae

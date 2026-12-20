@@ -1,4 +1,5 @@
 import logging
+import shutil
 import numpy as np
 import tensorflow as tf
 from tensorflow import keras
@@ -39,14 +40,53 @@ def train_model(parts, cfg, run, parent=None):
     class EpochLog(keras.callbacks.Callback):
         def on_epoch_end(self, epoch, logs=None):
             logs = logs or {}
-            record=run.logger.makeRecord(run.logger.name, logging.INFO, __file__, 0, 'Epoch %d | %s', (epoch+1, ' | '.join(f'{k}={v:.8g}' for k,v in logs.items())), None)
+            record=run.logger.makeRecord(run.logger.name, logging.INFO, __file__, 0, 'Epoch %d | %s', (offset+epoch+1, ' | '.join(f'{k}={v:.8g}' for k,v in logs.items())), None)
             for handler in run.logger.handlers:
                 if isinstance(handler, logging.FileHandler): handler.handle(record)
             if not all(np.isfinite(v) for v in logs.values()):
                 raise FloatingPointError('Nonfinite epoch metrics')
-    callbacks = training_callbacks(cfg) + [EpochLog(), keras.callbacks.CSVLogger(str(run.path/'training_history.csv')),
-        keras.callbacks.ModelCheckpoint(str(run.path/'best.keras'), monitor='val_loss', save_best_only=True),
-        keras.callbacks.EarlyStopping(monitor='val_loss', patience=cfg.patience, restore_best_weights=True),
+    # Evaluate the inherited checkpoint on the exact current validation split.
+    def price_mae(m):
+        pred = m.predict(va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
+        price = reconstruct(va.current, pred, cfg.target)
+        if not np.isfinite(price).all():
+            raise FloatingPointError('Nonfinite reconstructed prices')
+        return float(np.mean(np.abs(price-va.future)))
+
+    class PriceMetric(keras.callbacks.Callback):
+        def on_epoch_end(self, epoch, logs=None):
+            logs['val_price_mae'] = price_mae(self.model)
+
+    offset = 0
+    best_epoch = 0
+    inherited = None
+    if parent is not None:
+        summary = read(parent/'training_summary.json')
+        offset = int(summary.get('global_epochs_completed', summary['epochs_completed']))
+        best_epoch = int(summary['best_epoch'])
+        values = model.evaluate(va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
+        inherited = {'val_'+k: float(v) for k,v in values.items()}
+        inherited['val_price_mae'] = price_mae(model)
+        shutil.copy2(parent/'model.keras', run.path/'best.keras')
+
+    class Best(keras.callbacks.Callback):
+        def __init__(self):
+            super().__init__()
+            self.best = inherited[cfg.checkpoint_monitor] if inherited is not None else float('inf')
+            self.best_epoch = best_epoch
+        def on_epoch_end(self, epoch, logs=None):
+            value = float(logs[cfg.checkpoint_monitor])
+            if value < self.best:
+                self.model.save(run.path/'best.keras')
+                self.best, self.best_epoch = value, offset + epoch + 1
+
+    best = Best()
+    stopping = keras.callbacks.EarlyStopping(monitor=cfg.early_stopping_monitor, mode='min', patience=cfg.patience, restore_best_weights=False, baseline=None if inherited is None else inherited[cfg.early_stopping_monitor])
+    class GlobalEpoch(keras.callbacks.Callback):
+        def on_epoch_end(self, epoch, logs=None):
+            logs['global_epoch'] = offset + epoch + 1
+    callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + training_callbacks(cfg) + [ keras.callbacks.CSVLogger(str(run.path/'training_history.csv')),
+        best, stopping,
         keras.callbacks.TerminateOnNaN()]
     history = model.fit(tr.X, train_target, validation_data=(va.X, val_target), epochs=cfg.epochs,
         batch_size=cfg.batch_size, shuffle=cfg.shuffle, callbacks=callbacks, verbose=1)
@@ -57,7 +97,7 @@ def train_model(parts, cfg, run, parent=None):
     if not np.isfinite(price).all(): raise FloatingPointError('Nonfinite reconstructed prices')
     mae = float(np.mean(np.abs(price-va.future)))
     baseline = float(np.mean(np.abs(va.current-va.future)))
-    run.save('training_summary.json', {'epochs_completed':len(history.history['loss']), 'best_epoch':int(np.argmin(history.history['val_loss']))+1, 'parameters':model.count_params(), 'validation_price_mae':mae, 'validation_persistence_mae':baseline, 'test_evaluated':False})
+    run.save('training_summary.json', {'epochs_completed':len(history.history['loss']), 'global_epochs_completed':offset+len(history.history['loss']), 'best_epoch':best.best_epoch, 'checkpoint_monitor':cfg.checkpoint_monitor, 'early_stopping_monitor':cfg.early_stopping_monitor, 'lr_monitor':cfg.lr_monitor, 'best_monitor_value':best.best, 'early_stopping_best_epoch':offset+int(np.argmin(history.history[cfg.early_stopping_monitor]))+1, 'parameters':model.count_params(), 'validation_price_mae':mae, 'validation_persistence_mae':baseline, 'test_evaluated':False})
     run.logger.info('Validation price MAE %.6f | persistence %.6f', mae, baseline)
     import matplotlib
     matplotlib.use('Agg')

@@ -30,6 +30,6 @@ def training_callbacks(cfg):
     if cfg.warmup_epochs or cfg.lr_scheduler == 'cosine':
         callbacks.append(keras.callbacks.LearningRateScheduler(lambda e,lr: epoch_lr(cfg,e,lr)))
     if cfg.lr_scheduler == 'plateau':
-        callbacks.append(Plateau(monitor='val_loss',factor=cfg.lr_factor,patience=cfg.lr_patience,min_lr=cfg.min_lr,verbose=1))
+        callbacks.append(Plateau(monitor=cfg.lr_monitor,mode='min',factor=cfg.lr_factor,patience=cfg.lr_patience,min_lr=cfg.min_lr,verbose=1))
     callbacks.append(LRLog())
     return callbacks

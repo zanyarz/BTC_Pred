@@ -4,6 +4,8 @@ from framework.losses import LOSS_NAMES
 
 ROOT = Path(__file__).resolve().parent
 
+MONITORS = ('val_mae', 'val_loss', 'val_price_mae')
+
 ACTIVATIONS = ('gelu', 'relu', 'swish', 'leaky_relu', 'elu', 'tanh', 'sigmoid')
 
 @dataclass(frozen=True)
@@ -38,8 +40,13 @@ class Config:
     normalization: str = 'standard'
     activation_res: str = 'relu'
     loss: str = 'mse'
+    checkpoint_monitor: str = 'val_mae'
+    early_stopping_monitor: str = 'val_mae'
+    lr_monitor: str = 'val_mae'
     def __post_init__(self):
         import math
+        if any(m not in MONITORS for m in (self.checkpoint_monitor, self.early_stopping_monitor, self.lr_monitor)):
+            raise ValueError('Unsupported checkpoint or early stopping monitor')
         if self.loss not in LOSS_NAMES:
             raise ValueError(f'Unsupported loss: {self.loss}')
         if any(type(v) is not int or v < 1 for v in (self.heads, self.key_dim, self.blocks, self.ff_dim)):

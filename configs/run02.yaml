@@ -27,3 +27,8 @@ shuffle: true
 target: absolute
 feature_set: extended_price
 normalization: standard
+
+# Validation monitoring
+checkpoint_monitor: val_mae
+early_stopping_monitor: val_mae
+lr_monitor: val_mae
