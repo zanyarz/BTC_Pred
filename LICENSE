@@ -1,0 +1,103 @@
+BTC OHLCV Research Framework (with Unified Attention)
+Non-Commercial No-Derivatives Research License (NC-ND 1.0)
+
+Copyright (c) 2026 Zanyar Zohourianshahzadi. All rights reserved.
+
+1. Scope
+This License applies to the entire BTC OHLCV Research Framework (with Unified
+Attention), including all original source code, architecture implementations,
+documentation and other materials expressly distributed under it (the Software),
+to the extent the copyright holder owns or controls the applicable rights.
+
+The protected Software includes, without limitation, original implementations
+of Unified Attention, Unified Self-Attention, Unified Cross-Attention, shared
+query/key/value projections, residual attention architectures and their variants;
+data acquisition and preprocessing pipelines; offline training, optimization,
+loss functions, evaluation and calibration; live inference, ensemble fusion,
+adaptive online learning, checkpointing and recovery; configuration interfaces,
+command builders, dashboards, logging, tests and supporting infrastructure.
+The License applies to these original implementations individually and as an
+integrated framework, not solely to the Unified Attention components.
+It does not claim exclusive rights in abstract mathematical methods, general
+attention concepts or independently developed implementations.
+Third-party materials remain governed by their respective licenses.
+
+2. Limited Grant
+Subject to these terms, the copyright holder grants any person or institution
+a worldwide, royalty-free, non-exclusive, non-transferable, non-sublicensable
+license to download, copy for authorized use, inspect and execute the unmodified
+Software solely for non-commercial personal, educational and research purposes.
+Non-commercial means not primarily intended for or directed toward commercial
+advantage, monetary compensation or financial gain. All commercial exploitation
+is expressly excluded from this grant.
+
+3. Permitted Research Operations
+Users may select existing architectures, change supported configuration values
+through YAML, command-line options or provided interfaces, prepare datasets,
+train and evaluate models, and perform offline and online inference and learning
+for authorized non-commercial purposes. Ordinary generated checkpoints, model
+parameters, predictions and logs are permitted. Users may publish non-commercial
+research findings with appropriate attribution. These permissions do not authorize
+modification of protected source code or architecture implementations.
+
+4. Restrictions
+Except with prior written permission from the copyright holder, or where
+applicable law expressly permits otherwise, users must not:
+(a) modify, adapt, translate, or create derivative software from the Software,
+    including its protected Unified Attention implementations, architecture
+    variants and all other protected framework components;
+(b) redistribute, sublicense, sell, rent or otherwise supply copies of the
+    Software to third parties; users may instead link to the official repository;
+(c) use the Software for commercial operations, paid services, commercial
+    research or development, revenue generation, or commercial integration;
+(d) use the Software or its generated models or predictions for real-money
+    trading, investment operations intended for financial gain, or monetized
+    forecasting services;
+(e) commercially exploit or monetize models, weights, checkpoints, predictions
+    or other outputs generated through use of the Software;
+(f) remove or obscure copyright, attribution or license notices.
+Non-commercial simulated trading and academic publication of research findings
+are permitted. These restrictions are conditions of the grant and, to the extent
+an enforceable agreement is formed, contractual obligations. They do not assert
+copyright ownership over independently created works, facts, or unprotectable
+ideas, nor override rights that cannot lawfully be restricted.
+
+5. Attribution
+Retain this License and applicable copyright notices in authorized copies.
+Research publications using the Software must acknowledge the BTC OHLCV Research
+Framework (with Unified Attention) and its author, Zanyar Zohourianshahzadi,
+and identify the version used.
+Attribution does not imply endorsement by the copyright holder.
+
+6. Reserved Rights and Separate Licensing
+All rights not expressly granted are reserved. No patent or trademark license
+is expressly granted. Commercial use, source modification, redistribution and
+other excluded activities require separate prior written authorization from the
+copyright holder. The copyright holder may offer separate licensing terms.
+
+7. Termination
+The permissions granted under this License terminate automatically upon breach
+of its terms. Upon termination, cease unauthorized use and delete copies of the
+Software, except where retention is required by law. Reinstatement requires
+written permission from the copyright holder. Provisions intended by their
+nature to survive termination remain effective to the extent permitted by law.
+
+8. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, ACCURACY AND NON-INFRINGEMENT. THE SOFTWARE IS A
+RESEARCH TOOL AND IS NOT FINANCIAL OR INVESTMENT ADVICE. NO FORECASTING ACCURACY,
+PROFITABILITY, AVAILABILITY OR FITNESS FOR LIVE TRADING IS GUARANTEED.
+
+9. Limitation of Liability
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE COPYRIGHT HOLDER SHALL
+NOT BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING LOST PROFITS,
+TRADING LOSSES, LOST DATA OR CONSEQUENTIAL DAMAGES, ARISING FROM OR IN CONNECTION
+WITH THE SOFTWARE OR ITS USE, WHETHER IN CONTRACT, TORT OR OTHERWISE.
+
+10. Severability
+If any provision is held unenforceable, the remaining provisions remain effective
+to the extent permitted by applicable law.
+
+This is a custom source-available license, not an OSI-approved open-source
+license or a Creative Commons license.

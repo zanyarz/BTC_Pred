@@ -1,6 +1,6 @@
-# BTC OHLCV Research Framework - V8.4
+# BTC OHLCV Research Framework (with Unified Attention) - V8.4
 
-A Tensorflow+Keras implementation of an end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data.
+An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
 ## Framework at a glance
 
@@ -8,7 +8,7 @@ From raw market data to continuously adapting deep learning models — one integ
 
 - **Data acquisition & management** — automated historical dataset download, market data updates, immutable snapshots and dataset provenance.
 - **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations and configurable forecast horizons.
-- **Architecture research** — plug-and-play Keras architectures with automatic discovery, unified attention, residual cross-attention and configurable depth, width and activations.
+- **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
 - **Automated experimentation** — YAML profiles, CLI overrides, controlled experiment suites and reproducible comparisons.
@@ -18,6 +18,16 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and experiment-ID-only adaptive session recovery.
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
 - **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
+
+## License and intellectual property
+
+Copyright © 2026 Zanyar Zohourianshahzadi. All rights reserved.
+
+The **entire BTC OHLCV Research Framework (with Unified Attention)**, including its original Unified Attention implementations, architecture variants, data pipelines, training and inference mechanisms, ensemble and online learning systems, supporting infrastructure and documentation, is distributed under the custom **Non-Commercial No-Derivatives Research License (NC-ND 1.0)**, to the extent of the copyright holder’s applicable rights.
+
+Non-commercial research, education, execution, supported configuration, training and evaluation are permitted. Unauthorized source modifications, redistribution, commercial use, real-money trading and monetization of generated models or predictions are prohibited under the license terms. Separate written authorization may be granted by the copyright holder.
+
+See [LICENSE](LICENSE) for the complete terms. This is source-available software, not OSI-approved open-source software. Third-party materials retain their respective licenses. These terms do not claim exclusive ownership of independently developed implementations or unprotectable architectural ideas.
 
 ## Getting started
 
