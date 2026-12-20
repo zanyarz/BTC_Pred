@@ -1,0 +1,459 @@
+# BTC OHLCV Research Framework
+
+An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data.
+
+## Getting started
+
+1. Clone or download the repository and enter its root directory (`BTC_Pred` in the examples).
+2. Install Miniconda and create the environment for your operating system and hardware.
+3. Download the initial dataset using the included Python module.
+4. Develop or select an architecture, configure experiments, train and evaluate models offline.
+5. Deploy registered models individually or as ensembles, optionally enable online learning, and recover interrupted sessions.
+
+All commands below are run from the repository root with the appropriate Conda environment activated. Replace uppercase placeholders such as `MODEL_ID` with actual values.
+
+## 1. Installation
+
+Install [Miniconda](https://docs.anaconda.com/miniconda/) for your operating system and processor architecture. Apple Silicon users must select the native ARM64 installer, not the Intel installer. Windows NVIDIA users should install Miniconda inside their WSL2 Linux distribution and use a compatible NVIDIA driver. Python is installed automatically by Conda; no separate Python installation is required.
+
+The environment specifications use Python 3.12, TensorFlow 2.16.2, Keras 3.3.3, NumPy 1.26.4, pandas 2.2.3 and Matplotlib 3.9.4. Platform-specific system dependencies are resolved automatically. The Mac profile also uses TensorFlow Metal 1.2.0; NVIDIA profiles use TensorFlow's CUDA extra.
+
+| Platform | Environment file | Status |
+|---|---|---|
+| macOS Apple Silicon | `environments/Mac-OS-26.7.3.yml` | Fresh installation reported passed |
+| Ubuntu NVIDIA | `environments/Ubuntu-NVIDIA.yml` | Provided, untested |
+| Ubuntu CPU | `environments/Ubuntu-CPU.yml` | Provided, untested |
+| Windows NVIDIA (WSL2) | `environments/Windows-WSL2-NVIDIA.yml` | Provided, untested |
+| Windows CPU | `environments/Windows-CPU.yml` | Provided, untested |
+
+Choose **one** environment:
+
+```bash
+# macOS Apple Silicon
+conda env create -f environments/Mac-OS-26.7.3.yml
+conda activate Mac-OS-26.7.3
+
+# Ubuntu NVIDIA
+conda env create -f environments/Ubuntu-NVIDIA.yml
+conda activate Ubuntu-NVIDIA
+
+# Ubuntu CPU
+conda env create -f environments/Ubuntu-CPU.yml
+conda activate Ubuntu-CPU
+
+# Windows NVIDIA (inside WSL2)
+conda env create -f environments/Windows-WSL2-NVIDIA.yml
+conda activate Windows-WSL2-NVIDIA
+
+# Native Windows CPU
+conda env create -f environments/Windows-CPU.yml
+conda activate Windows-CPU
+```
+
+Verify the installation:
+
+```bash
+python --version
+python -m pip check
+python -c "import platform; import tensorflow as tf; print(platform.machine()); print(tf.__version__); print(tf.config.list_physical_devices('GPU'))"
+python -m unittest discover -s test_utils -v
+```
+
+An empty GPU list is expected for CPU profiles. For Metal, verify `arm64` and GPU detection. If Conda reports `osx-64` on Apple Silicon, check that the native installer is being used. The environment files are dependency specifications, not exact cross-platform lockfiles.
+
+## 2. Initial dataset installation
+
+The repository distributes the downloader, not the large historical CSV. The source is the [Bitcoin Historical Data dataset on Kaggle](https://www.kaggle.com/datasets/mczielinski/bitcoin-historical-data).
+
+```bash
+python data/DL_BTC_Data.py
+python main.py --days 0
+```
+
+The downloader uses KaggleHub, finds `btcusd_1-min_data.csv` in its cache and copies it into the module's own directory. It preserves an existing destination and uses a temporary file before publishing the CSV. No manual file movement is needed. KaggleHub is included in the environments; internet access and any required Kaggle authentication are the user's responsibility.
+
+```text
+data/
+├── DL_BTC_Data.py
+└── btcusd_1-min_data.csv   # generated locally
+```
+
+For subsequent updates use the framework, not the initial downloader:
+
+```bash
+python main.py --update-data
+python main.py --config run01 --prepare
+```
+
+Updates create immutable snapshots; the canonical data path automatically selects the latest snapshot. Preserve the original CSV and snapshots used by experiments. Update once before a controlled experiment batch, not between trials. Pin the same snapshot with `--data PATH_TO_SNAPSHOT` if necessary.
+
+Suggested Git exclusions (do not commit downloaded data, generated artifacts or private credentials):
+
+```gitignore
+data/*
+!data/DL_BTC_Data.py
+experiments/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+```
+
+These rules do not untrack previously committed files.
+
+## 3. Offline capabilities
+
+**Pipeline:** inspect/update data → prepare features and targets → select/develop architecture → configure → train → validate → test → register and preserve artifacts.
+
+### 3.1. Inspect and prepare data
+
+```bash
+python main.py --days 0
+python main.py --days 7
+python main.py --config run01 --prepare
+python main.py --days 30 --prepare --features extended_price --normalization standard
+```
+
+`--days 0` selects all history. Preparation reports dataset provenance, UTC boundaries, features, partitions and persistence baselines. Training prepares its own data; standalone preparation is a sanity check, not a required cached input.
+
+| Setting | Choices |
+|---|---|
+| Features | `basic`, `relative`, `extended`, `relative_price`, `extended_price` |
+| Normalization | `none`, `standard`, `robust` |
+| Target | `absolute`, `difference`, `return`, `log_return` |
+| Horizon | Positive integer, minutes |
+| Split | Chronological train/validation/test; test is the remainder |
+
+Normalization is fitted on training data. Completed candle timestamps and target availability must be respected to avoid leakage.
+
+### 3.2. Develop architectures
+
+Add a public Python module to `architectures/` with a valid identifier as its filename (underscores, not dots). Discovery is automatic. Existing examples include `attention`, `attention_unified`, `attention_residual_unified` and its `_v1_2`, `_v1_3`, `_v1_4` variants.
+
+The required interface returns an **uncompiled** Keras model with a scalar regression output. The framework compiles it with the configured optimizer and loss.
+
+```python
+# architectures/my_architecture.py
+from tensorflow import keras
+from tensorflow.keras import layers
+
+
+def build_model(n_features, cfg):
+    inputs = keras.Input(shape=(n_features,))
+    x = inputs
+    for _ in range(cfg.blocks):
+        x = layers.Dense(cfg.ff_dim, activation=cfg.activation)(x)
+    return keras.Model(inputs, layers.Dense(1)(x))
+```
+
+Register custom layers with Keras serialization and implement their configuration as needed; verify loading in a fresh process as well as training. Follow the existing attention modules for shared projections and residual cross-attention.
+
+```bash
+python main.py --config run01 --model my_architecture --from-scratch --exp-name custom
+```
+
+### 3.3. Configure experiments
+
+Place YAML profiles in `configs/`. A profile represents a distinct configuration, not an individual run. Reuse it for repeated trials with different experiment names. CLI overrides take precedence over YAML. Use `--config run01`, not a filename or path.
+
+Example `configs/my_experiment.yaml` (baseline settings with two blocks):
+
+```yaml
+data_path: data/btcusd_1-min_data.csv
+historical_days: 7
+horizon: 5
+train_fraction: 0.8
+validation_fraction: 0.1
+seed: 42
+heads: 12
+key_dim: 64
+blocks: 2
+ff_dim: 128
+activation: elu
+activation_res: relu
+model: attention_residual_unified
+learning_rate: 0.001
+optimizer: adamw
+weight_decay: 0.0001
+clipnorm: 1.0
+lr_scheduler: cosine
+lr_patience: 10
+lr_factor: 0.5
+min_lr: 1.0e-06
+warmup_epochs: 5
+batch_size: 128
+epochs: 200
+patience: 50
+shuffle: true
+target: absolute
+feature_set: extended_price
+normalization: standard
+loss: mse
+```
+
+### 3.4. Train controlled experiments
+
+```bash
+python main.py --config run01 --from-scratch --exp-name baseline
+python main.py --config run01 --blocks 2 --from-scratch --exp-name depth2
+python main.py --config run01 --blocks 4 --from-scratch --exp-name depth4
+python main.py --config run01 --activation-res sigmoid --from-scratch --exp-name sigmoid
+python main.py --config run01 --loss huber --from-scratch --exp-name huber
+```
+
+Change one factor at a time. Keep the dataset snapshot, seed, horizon, preprocessing and other settings fixed. For a quick execution check (not a performance experiment):
+
+```bash
+python main.py --config run01 --from-scratch --epochs 3 --warmup-epochs 1 --exp-name smoke
+```
+
+| Mode | Example |
+|---|---|
+| Interactive training | `python main.py --config run01 --train` |
+| Fresh training | `python main.py --config run01 --from-scratch` |
+| Load saved model | `python main.py --load --model-id MODEL_ID` |
+| Continue training | `python main.py --resume --model-id MODEL_ID --epochs 20` |
+
+Exact model IDs select saved configurations unless explicitly overridden; incompatible changes are rejected. Offline resume creates a new training session and is not an exact interruption recovery mechanism. Keep the original dataset and model artifacts. Use fresh training for changed objectives or updated data.
+
+### 3.5. Loss functions and optimization
+
+Let `e = y_true - y_pred` in the model's target space. All losses are selected through `--loss` or YAML `loss`. Existing profiles without a loss field default to MSE.
+
+| Loss identifier | Objective |
+|---|---|
+| `mse` | Mean squared error (default) |
+| `mae` | Mean absolute error |
+| `combined_squared` | Square of the sum of batch MSE and MAE |
+| `combined_linear` | Sum of batch MSE and MAE |
+| `huber` | Huber, delta = 0.1 |
+| `log_cosh` | Log-cosh |
+| `power` | Mean absolute error raised per sample to power 1.5 |
+| `quantile` | Pinball loss, tau = 0.75 |
+| `cauchy` | Cauchy, scale = 0.1 |
+
+Huber and Cauchy thresholds apply to the model target scale, not USD. Quantile estimates an upper conditional quantile rather than a conditional mean. These fixed parameters are experimental, not optimized. Compare all models using common out-of-sample metrics, not raw loss values.
+
+Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`. Activations: `gelu`, `relu`, `swish`, `leaky_relu`, `elu`, `tanh`, `sigmoid`. Other controls include weight decay, gradient clipping, warmup, early stopping, batch size and seed.
+
+### 3.6. Automated experiment suites
+
+```bash
+python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 44
+```
+
+Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Interrupted suites do not automatically resume. Avoid concurrent experiments during a suite.
+
+### 3.7. Evaluate and visualize
+
+```bash
+python main.py --evaluate validation --model-id MODEL_ID
+python main.py --evaluate validation --model-id MODEL_ID --calibrate --plot
+python main.py --evaluate test --model-id MODEL_ID --plot
+python -m framework.dashboard experiments/EVAL_ID
+```
+
+Calibration is validation-only; use `--calibration-window 120 --calibration-minimum 20` to customize it. The original model dataset is selected for evaluation unless explicitly overridden; matching dataset content is required. Use validation for model selection and reserve test data for final assessment. Compare USD MAE, persistence improvement, directional accuracy and return diagnostics at identical target timestamps. If a test partition is used to train ensemble fusion, it is no longer independent final test data.
+
+## 4. Online capabilities
+
+**Pipeline:** registered offline experts → individual or ensemble inference → optional adaptation → matured forecast scoring → checkpoint publication → recovery.
+
+### 4.1. Individual live inference
+
+```bash
+python main.py --config run01 --live
+python main.py --live --model-id MODEL_ID
+python main.py --live --model-id MODEL_ID --live-limit 3 --no-live-plot
+```
+
+Select a display price provider when prompted. The model uses saved preprocessing and target scaling; display providers do not replace Bitstamp model inputs and scoring. Live calibration is automatic. The live dashboard displays actual, raw and calibrated forecasts at their proper target timestamps. `--live-limit` counts issued forecasts, not matured scores; zero means unlimited. Stop with Ctrl+C or close the figure.
+
+### 4.2. Static ensemble inference
+
+```bash
+python main.py --config run01 --live-ensemble
+python main.py --live-ensemble --ensemble-method mean --ensemble-strategy architectural --horizon 5 --ensemble-models ID1 ID2
+python main.py --live-ensemble --ensemble-method learned --ensemble-strategy architectural --horizon 5 --ensemble-models ID1 ID2
+```
+
+Interactive selection covers method, strategy, target horizon and eligible experts. Select expert numbers separated by spaces when prompted. At least two eligible experts are required.
+
+| Method | Behavior |
+|---|---|
+| Mean | Same-horizon arithmetic price averaging; mixed horizons use implied per-minute log returns projected to the target horizon |
+| Learned | Dedicated fusion model trained on historical held-out expert predictions |
+
+| Strategy | Expert selection |
+|---|---|
+| Architectural | Distinct architecture signatures at the same horizon |
+| Temporal | Same architecture signature at different native horizons |
+| Hybrid | Multiple architecture signatures and native horizons |
+
+Architecture signatures include structure, depth, dimensions, activations and input width. Different losses alone do not make two experts architecturally distinct. Learned fusion uses historical predictions on the intersection of original reserved test partitions, with chronological train/validation splitting and target-time purge. It requires sufficient common data (at least 100 training and 30 validation rows). Use fresh forward data for independent ensemble assessment. Mixed-horizon return projection is a modeling assumption.
+
+### 4.3. Individual online learning
+
+```bash
+python main.py --live-online --model-id MODEL_ID --online-method incremental
+python main.py --live-online --model-id MODEL_ID --online-method epoch
+```
+
+Incremental training updates on newly matured samples; epoch training performs a pass over a rolling labeled window. Fresh online sessions prepare isolated datasets and preserve the original offline snapshot. Training uses completed candles, while inference uses developing candles. Experts inherit their saved loss and optimizer state; no separate online loss setting is needed.
+
+### 4.4. Adaptive ensembles
+
+```bash
+python main.py --config run01 --live-ensemble-online
+python main.py --config run01 --live-ensemble-online --ensemble-method mean --online-method incremental
+python main.py --config run01 --live-ensemble-online --ensemble-method mean --online-method epoch
+```
+
+For learned ensembles, choose which components adapt:
+
+| Scope | Experts | Fusion |
+|---|---|---|
+| `experts` | Adaptive | Fixed |
+| `fusion` | Fixed | Adaptive |
+| `both` | Adaptive | Adaptive |
+
+```bash
+python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method incremental --online-scope experts
+python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method incremental --online-scope fusion
+python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method incremental --online-scope both
+```
+
+Replace `incremental` with `epoch` for epoch-based adaptation. Mean ensembles and individual models support expert adaptation only. Experts may use different saved losses, subject to selection compatibility; learned fusion uses MSE. Fusion adapts on recorded predictions once their targets mature, not recomputed predictions. Initial fusion sample counts may be zero.
+
+### 4.5. Online controls and asynchronous publication
+
+| Option | Meaning |
+|---|---|
+| `--online-method` | `incremental` (default) or `epoch` |
+| `--online-learning-rate` | Default 0.00001 |
+| `--online-interval` | Minutes; incremental accepts 1, epoch defaults to 5 |
+| `--online-days` | Finite online window for all-history experts; saved windows otherwise govern |
+| `--online-scope` | `experts`, `fusion`, `both` where applicable |
+| `--live-limit` | Forecast count; 0 unlimited |
+| `--no-live-plot` | Disable live chart |
+
+```bash
+python main.py --live-online --model-id MODEL_ID --online-method epoch --online-interval 5 --online-learning-rate 0.0001
+```
+
+Serving and adaptive models are separate. A background worker trains, verifies and checkpoints the updated generation before publication; inference continues on the previous generation during training. Delayed labels, training cursors and pending observations are tracked. Invalid developing observations may be deferred or skipped. Polling is best effort, not a real-time deadline. Failed adaptation requires recovery from the last committed state; uncommitted observations can be lost on abrupt termination.
+
+### 4.6. Recovery
+
+**Adaptive online session:** only the previous online experiment ID is required (not the parent offline model ID).
+
+```bash
+python main.py --online-resume ONLINE_ID
+```
+
+The framework restores saved mode, experts, fusion where applicable, optimizer state, objectives, training cursors and committed generation. Recovery creates a new experiment segment. The latest two committed snapshots are retained in `online_snapshots/`; `online_latest.json` identifies the current checkpoint. Do not recover the same checkpoint concurrently.
+
+**Static individual live session:** the current CLI requires `--live` together with `--live-resume`.
+
+```bash
+python main.py --live --live-resume LIVE_ID
+```
+
+This restores the saved model identity and calibration settings in a new segment. Use the same display provider when prompted. Static ensemble recovery is not documented as supported by this implementation.
+
+## 5. Framework interfaces
+
+| Interface | Command |
+|---|---|
+| CLI help | `python main.py --help` |
+| Interactive default | `python main.py` |
+| Terminal Command Center | `python main.py --manual` |
+| Graphical Command Builder | `python main_command_builder.py` |
+
+The GUI generates commands for execution in the activated terminal. `command_center.csv` contains 149 numbered examples in the supplied catalog patch. The loss dropdown and CLI choices use the same centralized catalog in `framework/losses.py`. Some historical presets reference the original `tf-arm` environment; activate your installed environment instead.
+
+## 6. Reproducibility, artifacts and verification
+
+Each experiment has a unique ID under `experiments/` (override with `--experiment-dir`). Labels supplied via `--exp-name` are not unique IDs. Keep complete experiment directories, not just weights.
+
+| Artifacts (where applicable) | Purpose |
+|---|---|
+| `config.json`, `config_source.yaml`, `environment.json`, `status.json`, `experiment.log` | Effective settings, provenance, status and progress |
+| `data_source.json`, `dataset_summary.json` | Dataset identity and summary |
+| `preprocessing.json`, `partitions.json`, `target_scaling.json` | Feature transforms, splits and target scaling |
+| `model.keras`, `best.keras`, `model_manifest.json`, `parent_model.json` | Checkpoints, integrity and lineage |
+| `training_history.csv`, `training_summary.json`, `learning_curves.png` | Training results |
+| `evaluation.json`, `predictions.csv`, `forecast_diagnostics.csv` | Offline results |
+| `calibration.json`, `calibration_predictions.csv`, `dashboard.png` | Calibration and plots |
+| `live_forecasts.csv`, `live_scores.csv`, `live_state.json`, `live_summary.json` | Live forecasts, matured scores and static recovery |
+| `ensemble_models.json`, `expert_scores.csv`, `fusion.keras`, `fusion_scaling.json` | Ensemble membership and fusion |
+| `online_objectives.json`, `online_latest.json`, `online_snapshots/` | Online objectives and committed recovery state |
+| `suite_plan.json`, `suite_progress.json`, `suite_results.csv` | Suite results |
+| `logs/exp_cmds_log.txt` | Invocation history, including failed commands |
+
+```bash
+python -m unittest discover -s test_utils -v
+python -m unittest discover -s test_utils -p test_losses.py -v
+python main.py --help
+python main_command_builder.py
+```
+
+Release verification status: the previous consistency patch passed 72 tests on the original Mac environment. The expanded loss catalog contains 75 tests (nine dedicated loss tests); local full results after the catalog patch and fresh installation are not independently confirmed here. Mac environment creation was reported successful. The downloader's file handling was tested with simulated downloads; a real download, learned-fusion recovery after a nonzero fusion update, extended stability and other platform installations remain to be confirmed. No forecasting superiority or trading profitability is claimed. Completed-candle offline training and developing-candle live inference differ; prospective evaluation is essential.
+
+## 7. Configuration and command reference
+
+The following are the baseline `main.yaml` settings (MSE is the implicit default when absent). CLI overrides can be used with any compatible profile.
+
+| YAML field | CLI override | Default |
+|---|---|---|
+| `data_path` | `--data` | `data/btcusd_1-min_data.csv` |
+| `historical_days` | `--days` | `7` |
+| `horizon` | `--horizon` | `5` |
+| `train_fraction` | `--train-fraction` | `0.8` |
+| `validation_fraction` | `--validation-fraction` | `0.1` |
+| `seed` | `--seed` | `42` |
+| `heads` | `--heads` | `12` |
+| `key_dim` | `--key-dim` | `64` |
+| `blocks` | `--blocks` | `2` |
+| `ff_dim` | `--ff-dim` | `128` |
+| `activation` | `--activation` | `elu` |
+| `activation_res` | `--activation-res` | `relu` |
+| `model` | `--model` | `attention_residual_unified` |
+| `learning_rate` | `--learning-rate` | `0.001` |
+| `optimizer` | `--optimizer` | `adamw` |
+| `weight_decay` | `--weight-decay` | `0.0001` |
+| `clipnorm` | `--clipnorm` | `1.0` |
+| `lr_scheduler` | `--lr-scheduler` | `cosine` |
+| `lr_patience` | `--lr-patience` | `10` |
+| `lr_factor` | `--lr-factor` | `0.5` |
+| `min_lr` | `--min-lr` | `1e-06` |
+| `warmup_epochs` | `--warmup-epochs` | `5` |
+| `batch_size` | `--batch-size` | `128` |
+| `epochs` | `--epochs` | `200` |
+| `patience` | `--patience` | `50` |
+| `shuffle` | `--shuffle / --no-shuffle` | `true` |
+| `target` | `--target` | `absolute` |
+| `feature_set` | `--features` | `extended_price` |
+| `normalization` | `--normalization` | `standard` |
+| `loss` | `--loss` | `mse` |
+
+Additional operation flags:
+
+| Flags | Purpose |
+|---|---|
+| `--config`, `--exp-name`, `--experiment-dir` | Profile, label, artifact root |
+| `--update-data`, `--buffer-minutes` | Snapshot update; buffer defaults to 10 |
+| `--prepare` | Standalone preparation |
+| `--train`, `--from-scratch`, `--load`, `--resume` | Training and model modes; last three mutually exclusive |
+| `--evaluate`, `--model-id` | Validation/test and exact saved model selection |
+| `--calibrate`, `--plot` | Validation calibration and offline evaluation dashboard |
+| `--calibration-window`, `--calibration-minimum` | Defaults 60 and 12; minimum between 2 and window |
+| `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-calibrate` | Validation experiment grid |
+| `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual recovery |
+| `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
+| `--live-online`, `--live-ensemble-online`, `--online-resume` | Adaptive inference and recovery |
+| `--online-method`, `--online-learning-rate`, `--online-interval`, `--online-days`, `--online-scope` | Online adaptation controls |
+| `--live-limit`, `--no-live-plot` | Live execution and display |
+| `--manual`, `--help` | Command Center and CLI reference |
+
+Use `python main.py --help` for the authoritative parser options. The examples above were reconciled with the supplied V8.4 source archive, loss patches, environment v2 package and initial downloader. Runtime behavior on the final local checkout still requires the verification described in Section 6.

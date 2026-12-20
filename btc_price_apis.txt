@@ -1,0 +1,31 @@
+Coinbase
+https://api.coinbase.com/v2/prices/BTC-USD/spot
+data.amount
+
+Bitstamp
+https://www.bitstamp.net/api/v2/ticker/btcusd/
+last
+
+Kraken
+https://api.kraken.com/0/public/Ticker?pair=XBTUSD
+result.*.c.0
+
+Gemini
+https://api.gemini.com/v1/pubticker/btcusd
+last
+
+Binance.US
+https://api.binance.us/api/v3/ticker/price?symbol=BTCUSD
+price
+
+Binance (USDT)
+https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT
+price
+
+OKX (USDT)
+https://www.okx.com/api/v5/market/ticker?instId=BTC-USDT
+data.0.last
+
+Bybit (USDT)
+https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT
+result.list.0.lastPrice

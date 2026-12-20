@@ -1,0 +1,41 @@
+"""Discover completed experiment models; never overwrite a parent model."""
+import hashlib
+import json
+import math
+from pathlib import Path
+
+KEYS = ('feature_set','target','normalization','horizon','heads','key_dim','blocks','ff_dim','activation','activation_res','historical_days','train_fraction','validation_fraction')
+
+def read(path):
+    return json.loads(path.read_text())
+
+def digest(path):
+    with path.open('rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+def discover(root, cfg):
+    found=[]
+    for path in sorted(Path(root).glob('*/model.keras'), reverse=True):
+        folder=path.parent
+        try:
+            config=read(folder/'config.json')
+            if read(folder/'status.json')['status']!='completed': continue
+            if config['model'] != cfg.model: continue
+            if config.get('loss','mse') != cfg.loss: continue
+            if any(config[k]!=getattr(cfg,k) for k in KEYS): continue
+            meta=read(folder/'preprocessing.json'); scaling=read(folder/'target_scaling.json')
+            n=len(meta['features'])
+            if not n or len(meta['center'])!=n or len(meta['scale'])!=n: continue
+            if not all(math.isfinite(v) for v in meta['center']+meta['scale']): continue
+            if min(meta['scale'])<=0 or not math.isfinite(scaling['scale']) or scaling['scale']<=0 or not math.isfinite(scaling['center']): continue
+            if any(meta[k]!=getattr(cfg,k) for k in ('target','normalization','horizon')) or scaling['target']!=cfg.target: continue
+            manifest=folder/'model_manifest.json'
+            if manifest.exists():
+                if any(digest(folder/k)!=v for k,v in read(manifest)['sha256'].items()): continue
+            found.append(folder)
+        except (OSError, ValueError, KeyError, TypeError): continue
+    return found
+
+def manifest(run):
+    names=('model.keras','preprocessing.json','target_scaling.json','config.json','data_source.json','partitions.json')
+    run.save('model_manifest.json', {'sha256':{n:digest(run.path/n) for n in names}})

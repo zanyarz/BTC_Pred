@@ -1,0 +1,275 @@
+"""Independent ensemble live research; base checkpoints are read-only."""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from collections import deque
+import numpy as np
+import pandas as pd
+import requests
+import time
+from framework.live import (make_features, reconstruct, append, snapshot, diagnostics,
+    ask_analytics, ask_price_api, load_price_apis, fetch_chart_price, fetch_developing,
+    forecast_chart, draw)
+from framework.registry import read, digest
+
+
+def discover_experts(root):
+    from framework.model import get_builder
+    from tensorflow import keras
+    experts=[]
+    for path in sorted(Path(root).glob('*/model.keras')):
+        folder=path.parent
+        try:
+            if read(folder/'status.json')['status']!='completed': continue
+            cfg=SimpleNamespace(**read(folder/'config.json'))
+            meta=read(folder/'preprocessing.json'); scale=read(folder/'target_scaling.json')
+            if cfg.horizon<1 or any(meta[k]!=getattr(cfg,k) for k in ('target','normalization','horizon')) or scale['target']!=cfg.target: raise ValueError('metadata mismatch')
+            n=len(meta['features']); center=np.asarray(meta['center']); width=np.asarray(meta['scale'])
+            if not n or center.shape!=(n,) or width.shape!=(n,) or not np.isfinite(center).all() or not np.isfinite(width).all() or np.any(width<=0) or not np.isfinite([scale['center'],scale['scale']]).all() or scale['scale']<=0: raise ValueError('invalid scaling')
+            manifest=folder/'model_manifest.json'
+            if manifest.exists() and any(digest(folder/k)!=v for k,v in read(manifest)['sha256'].items()): raise ValueError('manifest mismatch')
+            get_builder(cfg.model)
+            model=keras.models.load_model(path,compile=False)
+            if model.input_shape[-1]!=n or len(model.input_shape)!=2: raise ValueError('input mismatch')
+            identity=dict(id=folder.name,horizon=cfg.horizon,model=digest(path),preprocessing=digest(folder/'preprocessing.json'),scaling=digest(folder/'target_scaling.json'))
+            experts.append(SimpleNamespace(id=folder.name,label=getattr(cfg,'exp_name',None) or folder.name,cfg=cfg,meta=meta,scale=scale,model=model,identity=identity))
+        except Exception as exc: print(f'Skipping {folder.name}: {exc}',file=sys.stderr)
+    if not experts: raise ValueError('No usable completed base models')
+    return experts
+
+
+def mean_price(prices,horizons,horizon,current=None):
+    p=np.asarray(prices,dtype=float); h=np.asarray(horizons,dtype=float)
+    if p.ndim!=1 or p.shape!=h.shape or not len(p) or not np.isfinite(p).all() or not np.isfinite(h).all() or np.any(p<=0) or np.any(h<=0) or horizon<=0:
+        raise ValueError('Invalid ensemble inputs')
+    if np.all(h==horizon): return float(p.mean())
+    if current is None or not np.isfinite(current) or current<=0: raise ValueError('Mixed horizons require positive current price')
+    return float(current*np.exp(horizon*np.mean(np.log(p/current)/h)))
+
+
+def fusion_inputs(prices,current):
+    return np.asarray(prices,dtype=float)/np.asarray(current,dtype=float)[...,None]-1
+
+
+def fit_fusion(root,experts,horizon,run):
+    from tensorflow import keras
+    from framework.offline_fusion import offline_rows
+    run.logger.info("Training learned fusion from held-out historical expert predictions")
+    (x,y,c),(vx,vy,vc)=offline_rows(root,experts,horizon,run)
+    center=x.mean(0); scale=np.maximum(x.std(0),1e-8); yc=float(y.mean()); ys=max(float(y.std()),1e-8)
+    keras.utils.set_random_seed(42)
+    model=keras.Sequential([keras.layers.Input((x.shape[1],)),keras.layers.Dense(16,activation='elu'),keras.layers.Dense(1)])
+    from framework.losses import get_loss
+    model.compile(optimizer='adam',loss=get_loss('mse'))
+    model.fit((x-center)/scale,(y-yc)/ys,validation_data=((vx-center)/scale,(vy-yc)/ys),epochs=100,batch_size=32,shuffle=False,verbose=0,callbacks=[keras.callbacks.EarlyStopping(patience=10,restore_best_weights=True)])
+    pred=model.predict((vx-center)/scale,verbose=0).reshape(-1)*ys+yc
+    run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
+    model.save(run.path/'fusion.keras'); run.save('fusion_scaling.json',dict(center=center.tolist(),scale=scale.tolist(),target_center=yc,target_scale=ys))
+    return lambda prices,current: float(current*(1+float(model.predict(((fusion_inputs(prices,current)-center)/scale)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+
+
+class EnsembleEngine:
+    def __init__(self,experts,horizon,method,window,minimum,fusion=None):
+        self.experts=experts; self.horizon=horizon; self.method=method; self.fusion=fusion
+        self.history=deque(maxlen=window); self.minimum=minimum; self.pending={}; self.last=0
+        self.native_pending=[]; self.native_stats={e.id:[0,0.,0.] for e in experts}
+    def predict(self,frame,issue):
+        if issue<=self.last: return None
+        current=float(frame.Close.iloc[-1]); prices=[]; cache={}; max_feature=0.
+        for e in self.experts:
+            if e.cfg.feature_set not in cache: cache[e.cfg.feature_set]=make_features(frame,e.cfg.feature_set)
+            f=cache[e.cfg.feature_set]
+            if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch: '+e.id)
+            x=(f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])
+            if not np.isfinite(x).all(): raise ValueError('Invalid features: '+e.id)
+            max_feature=max(max_feature,float(np.max(abs(x))))
+            raw=float(np.asarray(e.model.predict(x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
+            p=float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target))
+            if not np.isfinite(p) or p<=0: raise ValueError('Invalid prediction: '+e.id)
+            prices.append(p)
+        p=mean_price(prices,[e.cfg.horizon for e in self.experts],self.horizon,current) if self.method=='mean' else self.fusion(prices,current)
+        if not np.isfinite(p) or p<=0: raise ValueError('Invalid ensemble prediction')
+        correction=float(np.mean(self.history)) if len(self.history)>=self.minimum else 0.
+        row=dict(issue_utc=issue,target_utc=issue+60*self.horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,alpha=1.,bias_return=correction/current,intercept=0.,matured_count=len(self.history),max_abs_normalized_feature=max_feature,bias_correction_usd=correction,expert_prices=json.dumps(prices))
+        self.pending[row['target_utc']]=row; self.last=issue
+        for e,v in zip(self.experts,prices): self.native_pending.append(dict(model_id=e.id,horizon=e.cfg.horizon,issue_utc=issue,target_utc=issue+60*e.cfg.horizon,current=current,predicted=v))
+        return row
+    def mature_experts(self,issue,price,poll,run):
+        pending=[]
+        for r in self.native_pending:
+            if r['target_utc']>issue: pending.append(r); continue
+            if issue-r['target_utc']>max(2*poll,10): continue
+            s=self.native_stats[r['model_id']]; s[0]+=1; s[1]+=abs(price-r['predicted']); s[2]+=abs(price-r['current'])
+            append(run.path/'expert_scores.csv',dict(r,actual=price,actual_utc=issue))
+        self.native_pending=pending
+
+
+def info_box(ax,row,experts,method,horizon):
+    import matplotlib.dates as mdates
+    ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=4,maxticks=10))
+    prices=json.loads(row['expert_prices'])
+    lines=[f'{method.title()} ensemble | {horizon} min']
+    for e,p in zip(experts,prices):
+        lines.append(f'{e.label} ({e.cfg.horizon}m): ${p:,.2f}')
+    ax.text(.99,.98,'\n'.join(lines),transform=ax.transAxes,ha='right',va='top',fontsize=max(5,min(9,100/(len(lines)+1))),bbox=dict(boxstyle='round',facecolor='white',edgecolor='gray',alpha=.9),color='black',zorder=20)
+
+
+STRATEGIES=('architectural','temporal','hybrid')
+
+
+def architecture_key(e):
+    return tuple(getattr(e.cfg,k,None) for k in ('model','heads','key_dim','blocks','ff_dim','activation','activation_res'))+(len(e.meta['features']),)
+
+
+def eligible_groups(experts,strategy,horizon):
+    groups={}
+    for e in experts:
+        if strategy=='architectural' and e.cfg.horizon!=horizon: continue
+        key=architecture_key(e) if strategy=='temporal' else 'all'
+        groups.setdefault(key,[]).append(e)
+    def valid(group):
+        hs={e.cfg.horizon for e in group}; arch={architecture_key(e) for e in group}
+        return len(group)>=2 and (len(hs)==1 and len(arch)>=2 if strategy=='architectural' else len(hs)>=2 and len(arch)==1 if strategy=='temporal' else len(hs)>=2 and len(arch)>=2)
+    return [g for g in groups.values() if valid(g)]
+
+
+def choose_settings(experts,horizon,method,default_horizon,strategy=None,model_ids=None):
+    interactive=sys.stdin.isatty()
+    if method is None: method=(input('Method: 1 Mean, 2 Learned [1]: ').strip() or '1') if interactive else '1'
+    method={'1':'mean','2':'learned'}.get(method,method)
+    if strategy is None: strategy=(input('Strategy: 1 Architectural, 2 Temporal, 3 Hybrid [1]: ').strip() or '1') if interactive else '1'
+    strategy=dict(zip(('1','2','3'),STRATEGIES)).get(strategy,strategy)
+    if method not in ('mean','learned') or strategy not in STRATEGIES: raise ValueError('Invalid ensemble settings')
+    print('Available native horizons:',sorted({e.cfg.horizon for e in experts}))
+    if horizon is None: horizon=int(input(f'Target horizon [{default_horizon}]: ').strip() or default_horizon) if interactive else default_horizon
+    if horizon<1: raise ValueError('Target horizon must be positive')
+    if model_ids:
+        if len(set(model_ids))!=len(model_ids) or not set(model_ids)<={e.id for e in experts}: raise ValueError('Unknown or duplicate expert IDs')
+        experts=[e for e in experts if e.id in model_ids]
+    groups=eligible_groups(experts,strategy,horizon)
+    if not groups: raise ValueError('No eligible expert combination for selected strategy and horizon')
+    if len(groups)>1:
+        if not interactive: raise ValueError('Multiple architecture groups; specify --ensemble-models')
+        for i,g in enumerate(groups,1): print(i,architecture_key(g[0]),[e.id for e in g])
+        index=int(input('Architecture group [1]: ').strip() or '1')
+        if not 1<=index<=len(groups): raise ValueError('Invalid group')
+        group=groups[index-1]
+    else: group=groups[0]
+    if model_ids and len(group)!=len(model_ids): raise ValueError('Explicit experts do not satisfy strategy')
+    if interactive and not model_ids:
+        for i,e in enumerate(group,1): print(f'{i}: {e.id} | {e.cfg.horizon}m | {architecture_key(e)}')
+        choice=input('Expert numbers separated by spaces [all]: ').strip()
+        if choice:
+            indices=[int(v) for v in choice.split()]
+            if len(set(indices))!=len(indices) or any(not 1<=i<=len(group) for i in indices): raise ValueError('Invalid expert selection')
+            group=[e for i,e in enumerate(group,1) if i in indices]
+            if not eligible_groups(group,strategy,horizon): raise ValueError('Selected experts do not satisfy strategy')
+    return horizon,method,strategy,sorted(group,key=lambda e:e.id)
+
+
+def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=True,limit=0,strategy="architectural"):
+    """Experimental rolling forecasts from developing OHLCV, causal dollar bias correction."""
+    identity=dict(experts=[e.identity for e in experts],horizon=cfg.horizon,method=method,strategy=strategy)
+    run.save("ensemble_models.json",identity)
+    fusion=fit_fusion(root,experts,cfg.horizon,run) if method=="learned" else None
+    engine=EnsembleEngine(experts,cfg.horizon,method,window,minimum,fusion)
+    scored=deque(maxlen=300); observations=deque(maxlen=300); count=total=expired=0; sums=np.zeros(4)
+    initial=count
+    analytics=ask_analytics(plot)
+    provider,provider_url,provider_path=ask_price_api(load_price_apis(),plot)
+    run.logger.info('Actual chart price provider: %s', provider)
+    fig = axes = None
+    run.save('live_config.json',dict(source='Bitstamp BTC/USD developing OHLCV',live_mode='ensemble_rolling_v1',chart_source=provider,chart_price_path=provider_path,poll=poll,horizon_seconds=60*cfg.horizon,calibration="rolling_dollar_bias",calibration_window=window,calibration_minimum=minimum,training_mismatch=True,plot=plot,analytics=analytics))
+    def checkpoint():
+        state=snapshot(engine,scored,count,total,sums,identity)
+        state.update(native_pending=engine.native_pending,native_stats=engine.native_stats,live_mode='ensemble_rolling_v1',observations=list(observations),expired=expired,chart_provider=provider)
+        run.save('live_state.json',state)
+        run.save('expert_summary.json',{k:dict(matured=v[0],mae=v[1]/v[0] if v[0] else None,persistence_mae=v[2]/v[0] if v[0] else None) for k,v in engine.native_stats.items()})
+        run.save('live_summary.json',dict(issued=count,matured=total,expired=expired,pending=len(engine.pending),mae=dict(zip(('raw','bias','affine','persistence'),(sums/total).tolist())) if total else None,recent_diagnostics=diagnostics(scored)))
+    if plot:
+        import matplotlib.pyplot as plt
+        plt.ion()
+        if analytics:
+            fig,axes=plt.subplots(4,2,figsize=(14,10)); fig.subplots_adjust(hspace=.65,wspace=.32); fig.show()
+        price_fig,price_ax=plt.subplots(num=f"Live ensemble forecast - Exp. Name: {getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')}",figsize=(12,5)); price_fig.show()
+    session=requests.Session(); checkpoint()
+    try:
+        while True:
+            tick=time.monotonic()
+            if plot and not plt.fignum_exists(price_fig.number): break
+            if fig is not None and not plt.fignum_exists(fig.number):
+                fig = axes = None
+            try:
+                frame=fetch_developing(session)
+                # Current price from the same exchange, sampled independently of OHLC refresh.
+                response=session.get('https://www.bitstamp.net/api/v2/ticker/btcusd/',timeout=8); response.raise_for_status()
+                price=float(response.json()['last']); issue=int(time.time())
+                if not np.isfinite(price) or price<=0: raise ValueError('Invalid ticker price')
+                if int(frame.Timestamp.iloc[-1])!=issue//60*60: raise ValueError('Current developing candle not available')
+                # Incorporate the latest observed trade into the partial candle.
+                i=frame.index[-1]; frame.loc[i,'Close']=price
+                frame.loc[i,'High']=max(frame.loc[i,'High'],price); frame.loc[i,'Low']=min(frame.loc[i,'Low'],price)
+                if issue<=engine.last: raise ValueError('Duplicate observation timestamp')
+                # Selected provider is display-only; never feed it into model or scoring.
+                chart_price=None; chart_time=None
+                try:
+                    chart_price=fetch_chart_price(session, provider_url, provider_path)
+                    chart_time=time.time()
+                except (ValueError,KeyError,TypeError,IndexError,requests.RequestException) as e:
+                    run.logger.warning('%s chart observation unavailable: %s',provider,e)
+                observations.append(dict(Timestamp=issue-60,Close=price,ChartPrice=chart_price,ChartTimestamp=chart_time,ChartProvider=provider))
+                append(run.path/'live_chart_observations.csv',dict(observed_utc=chart_time,price=chart_price,provider=provider))
+                append(run.path/'live_observations.csv',dict(observed_utc=issue,price=price))
+                for target in sorted(list(engine.pending)):
+                    if target>issue: break
+                    r=engine.pending.pop(target)
+                    if issue-target>max(2*poll,10): expired+=1; continue
+                    r=dict(r,actual=price,actual_utc=issue,match_delay_seconds=issue-target)
+                    engine.history.append(price-r['predicted'])
+                    scored.append(r); total+=1
+                    sums+=np.abs(np.array([r[k] for k in ('predicted','bias_corrected','affine_corrected','persistence')])-price)
+                    append(run.path/'live_scores.csv',r)
+                engine.mature_experts(issue,price,poll,run)
+                row=engine.predict(frame,issue=issue)
+                if row:
+                    row['poll_seconds']=poll; count+=1
+                    append(run.path/'live_forecasts.csv',row); checkpoint()
+                    run.logger.info('Rolling forecast %s -> %s | actual %.2f predicted %.2f | correction %+.2f | corrected %.2f | matured %d',issue,row['target_utc'],price,row['predicted'],row['bias_correction_usd'],row['bias_corrected'],total)
+                    if plot:
+                        try:
+                            actual=pd.DataFrame(observations); pending=list(engine.pending.values())
+                            price_ax.clear(); forecast_chart(price_ax,actual,scored,pending,minutes=max(15,cfg.horizon)); info_box(price_ax,row,experts,method,cfg.horizon); price_fig.tight_layout(); price_fig.canvas.draw_idle(); price_fig.canvas.flush_events()
+                            if fig is not None:
+                                draw(fig,axes,scored,row,total,sums,len(pending),frame=actual.drop(columns=['ChartPrice','ChartTimestamp','ChartProvider'],errors='ignore'),pending_rows=pending)
+                                info_box(axes.ravel()[0],row,experts,method,cfg.horizon)
+                            # Avoid expensive image writes on every five-second iteration.
+                            if count-initial==1 or (count-initial)%12==0:
+                                price_fig.savefig(run.path/'live_forecast.png',dpi=150)
+                                if fig is not None: fig.savefig(run.path/'live_dashboard.png',dpi=120)
+                        except Exception as e:
+                            run.logger.warning("Live visualization update failed: %s", e, exc_info=True)
+                    if limit and count-initial>=limit: break
+            except (ValueError,KeyError,requests.RequestException) as e:
+                run.logger.warning('Live observation skipped: %s',e)
+            delay=max(.01,poll-(time.monotonic()-tick))
+            if plot:
+                try: plt.pause(delay)
+                except Exception as e:
+                    run.logger.warning("Live GUI event failed: %s", e, exc_info=True)
+                    time.sleep(delay)
+            else: time.sleep(delay)
+    except KeyboardInterrupt:
+        run.logger.info('Live session stopped by user')
+    finally:
+        checkpoint(); session.close()
+        if plot:
+            try:
+                price_fig.savefig(run.path/'live_forecast.png',dpi=150)
+                if fig is not None and plt.fignum_exists(fig.number):
+                    fig.savefig(run.path/'live_dashboard.png',dpi=120)
+            except Exception as e:
+                run.logger.warning('Final visualization save failed: %s', e, exc_info=True)
+            finally:
+                if fig is not None: plt.close(fig)
+                plt.close(price_fig)

@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+__MACOSX/
+
+# Python
+__pycache__/
+*.pyc
+
+# Dataset and snapshots
+data/*
+!data/DL_BTC_Data.py
+
+# Generated framework artifacts
+experiments/
+logs/
+
+# Local environment references
+environments/portable.yml
+environments/pip-dependencies.txt

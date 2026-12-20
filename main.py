@@ -1,0 +1,438 @@
+import argparse
+from datetime import datetime, timezone
+import csv
+import json
+import sys
+import shlex
+import subprocess
+import re
+from pathlib import Path
+from dataclasses import replace
+from framework.data_selection import latest_dataset, model_dataset
+from config import Config, ACTIVATIONS, load_config, parser_defaults
+from framework.losses import LOSS_NAMES
+from framework.data_loader import load_data, inspect_data
+
+def show_manual(interactive=False):
+    """Display the external command reference without executing commands."""
+    path = Path(__file__).resolve().parent / 'command_center.csv'
+    try:
+        with path.open(encoding='utf-8-sig', newline='') as source:
+            reader = csv.DictReader(source)
+            if not {'number', 'description', 'command'}.issubset(reader.fieldnames or []):
+                raise ValueError('Expected number, description and command columns')
+            rows = list(reader)
+            if not rows or any(not all(row.get(k) for k in ('number', 'description', 'command')) for row in rows):
+                raise ValueError('Manual contains missing entries')
+        print('\nBTC OHLCV Framework — Command Center\n')
+        for row in rows:
+            print(f"{row['number']}. {row['description']}\n   {row['command']}\n")
+        if interactive:
+            return command_menu(rows)
+        return True
+    except (OSError, ValueError, csv.Error) as exc:
+        print(f'Cannot display manual: {exc}', file=sys.stderr)
+        return False
+
+
+def command_menu(rows):
+    """Run selected reference commands in a child process, never through a shell."""
+    root = Path(__file__).resolve().parent
+    choices = {row['number']: row for row in rows}
+    while True:
+        try:
+            choice = input('Enter command number (0 = exit, m = show menu): ').strip().lower()
+            if choice in ('0', 'q', 'quit', 'exit'):
+                return True
+            if choice == 'm':
+                for row in rows:
+                    print(f"{row['number']}. {row['description']}\n   {row['command']}\n")
+                continue
+            if choice not in choices:
+                print('Invalid command number. Please try again.')
+                continue
+            row = choices[choice]
+            argv = shlex.split(row['command'])
+            if argv == ['conda', 'activate', 'tf-arm']:
+                print('Run conda activate tf-arm in your terminal before starting the framework.')
+                continue
+            if argv in (['python', 'main.py'], ['python', 'main.py', '--manual']):
+                print('You are already in the command center. Select m to display it again.')
+                continue
+            if any('EXPERIMENT_ID' in arg for arg in argv):
+                identifier = input('Enter experiment ID: ').strip()
+                if not identifier or identifier == 'EXPERIMENT_ID':
+                    print('Invalid experiment ID.')
+                    continue
+                argv = [arg.replace('EXPERIMENT_ID', identifier) for arg in argv]
+            if argv[0] == 'python':
+                argv[0] = sys.executable
+            elif argv[0] != 'conda':
+                print('Unsupported command executable.')
+                continue
+            output = None
+            if '>' in argv:
+                if argv.count('>') != 1 or argv.index('>') != len(argv)-2:
+                    print('Unsupported output redirection.')
+                    continue
+                output = argv[-1]
+                if output not in ('requirements.txt', 'environment.yml', 'conda-lock-osx-arm64.txt'):
+                    print('Unsupported output file.')
+                    continue
+                argv = argv[:-2]
+            print(f"\nSelected {choice}: {row['description']}\n{shlex.join(argv)}")
+            if input('Execute? [y/N]: ').strip().lower() not in ('y', 'yes'):
+                continue
+            try:
+                if output:
+                    result = subprocess.run(argv, cwd=root, capture_output=True, text=True)
+                    if result.returncode == 0:
+                        (root / output).write_text(result.stdout, encoding='utf-8')
+                        print(f'Saved {output}')
+                    if result.stderr:
+                        print(result.stderr, file=sys.stderr)
+                else:
+                    result = subprocess.run(argv, cwd=root)
+                print(f'Command finished (exit code {result.returncode}).\n')
+            except OSError as exc:
+                print(f'Cannot execute command: {exc}', file=sys.stderr)
+        except EOFError:
+            print()
+            return True
+        except KeyboardInterrupt:
+            print('\nInterrupted. Returning to command center.')
+
+
+
+def append_command_history():
+    """Record each invocation, including failed or interrupted commands."""
+    path = Path(__file__).resolve().parent / 'logs' / 'exp_cmds_log.txt'
+    command = shlex.join(['python', 'main.py', *sys.argv[1:]])
+    timestamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a', encoding='utf-8') as stream:
+            stream.write(f'\n# {timestamp} UTC invocation\n{command}\n')
+    except OSError as exc:
+        print(f'Warning: cannot append command history: {exc}', file=sys.stderr)
+
+
+if __name__ == '__main__':
+    append_command_history()
+    p = argparse.ArgumentParser(description='V8.4 BTC OHLCV research framework')
+    p.add_argument('--live-online', action='store_true')
+    p.add_argument('--live-ensemble-online', action='store_true')
+    p.add_argument('--online-method', choices=('incremental','epoch'), default='incremental')
+    p.add_argument('--online-learning-rate', type=float, default=1e-5)
+    p.add_argument('--online-interval', type=int)
+    p.add_argument('--online-resume')
+    p.add_argument('--online-scope', choices=('experts','fusion','both'))
+    p.add_argument('--online-days', type=int)
+    p.add_argument('--config', default='main', help='YAML profile name in configs/')
+    p.add_argument('--data', type=Path, default=None, help="Override automatic dataset selection")
+    p.add_argument('--days', type=int, default=365, help='0 selects full history')
+    p.add_argument('--prepare', action='store_true')
+    p.add_argument('--features', choices=['basic','relative','extended','relative_price','extended_price'], default='relative')
+    p.add_argument('--target', choices=['absolute','difference','return','log_return'], default='log_return')
+    p.add_argument('--normalization', choices=['none','standard','robust'], default='standard')
+    p.add_argument('--horizon', type=int, default=1)
+    p.add_argument('--model', default=Config().model, help='Architecture name registered in framework/model.py')
+    p.add_argument('--activation', choices=ACTIVATIONS, default=Config().activation, help='Dense activation (swish = SiLU)')
+    p.add_argument('--activation-res', choices=ACTIVATIONS, default=Config().activation_res, help='Residual branch activation')
+    p.add_argument('--exp-name', help='Optional custom experiment label; unique timestamp and ID retained')
+    p.add_argument('--experiment-dir', type=Path, default=Path(__file__).resolve().parent / 'experiments')
+    p.add_argument('--train', action='store_true')
+    p.add_argument('--epochs', type=int, default=Config().epochs)
+    p.add_argument('--batch-size', type=int, default=Config().batch_size)
+    p.add_argument('--patience', type=int, default=Config().patience)
+    p.add_argument('--learning-rate', type=float, default=Config().learning_rate)
+    p.add_argument('--loss', choices=LOSS_NAMES, default=Config().loss, help='Training objective for expert models; online sessions inherit saved expert losses')
+    p.add_argument('--optimizer', choices=('adam','adamw'), type=str, default=Config().optimizer)
+    p.add_argument('--weight-decay', type=float, default=Config().weight_decay)
+    p.add_argument('--clipnorm', type=float, default=Config().clipnorm)
+    p.add_argument('--lr-scheduler', choices=('none','plateau','cosine'), type=str, default=Config().lr_scheduler)
+    p.add_argument('--lr-patience', type=int, default=Config().lr_patience)
+    p.add_argument('--lr-factor', type=float, default=Config().lr_factor)
+    p.add_argument('--min-lr', type=float, default=Config().min_lr)
+    p.add_argument('--warmup-epochs', type=int, default=Config().warmup_epochs)
+    p.add_argument('--seed', type=int, default=Config().seed)
+    p.add_argument('--shuffle', action=argparse.BooleanOptionalAction, default=True)
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument('--from-scratch', action='store_true')
+    modes.add_argument('--load', action='store_true')
+    modes.add_argument('--resume', action='store_true')
+    p.add_argument('--evaluate', choices=['validation','test'], help='Evaluate saved model; test is reserved for final assessment')
+    p.add_argument('--model-id', help='Select exact compatible experiment ID for evaluation')
+    p.add_argument('--update-data', action='store_true', help='Create updated immutable dataset snapshot')
+    p.add_argument('--buffer-minutes', type=int, default=10)
+    p.add_argument("--calibrate", action="store_true")
+    p.add_argument("--calibration-window", type=int, default=60)
+    p.add_argument("--calibration-minimum", type=int, default=12)
+    p.add_argument("--plot", action="store_true", help="Open unified interactive evaluation dashboard")
+    p.add_argument("--live", action="store_true")
+    p.add_argument("--live-ensemble", action="store_true")
+    p.add_argument("--ensemble-method", choices=("mean","learned"))
+    p.add_argument("--ensemble-strategy", choices=("architectural","temporal","hybrid"))
+    p.add_argument("--ensemble-models", nargs="+", help="Exact expert experiment IDs")
+    p.add_argument("--no-live-plot", action="store_true")
+    p.add_argument("--live-limit", type=int, default=0)
+    p.add_argument("--live-resume", help="Resume from a previous live experiment ID in a new segment")
+    p.add_argument('--suite', action='store_true')
+    p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'], default=['relative','extended'])
+    p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'], default=['standard','robust'])
+    p.add_argument('--suite-seeds', nargs='+', type=int)
+    p.add_argument('--suite-calibrate', action='store_true')
+    p.add_argument('--manual', action='store_true', help='Display command center; select commands interactively in a terminal')
+    for key in ('heads','key_dim','blocks','ff_dim','train_fraction','validation_fraction'):
+        p.add_argument('--'+key.replace('_','-'), type=type(getattr(Config(),key)))
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument('--config', default='main')
+    selected, _ = pre.parse_known_args()
+    try:
+        profile, raw_yaml = load_config(selected.config)
+        p.set_defaults(**parser_defaults(profile))
+    except (OSError, ValueError) as exc:
+        p.error(str(exc))
+    args = p.parse_args()
+    from framework.experiment_resolver import resolve, restore_online
+    explicit = {p._option_string_actions[token.split('=')[0]].dest for token in sys.argv[1:] if token.split('=')[0] in p._option_string_actions}
+    try:
+        if args.model_id: args.model_id=resolve(args.experiment_dir,args.model_id,'model.keras').name
+        if args.ensemble_models: args.ensemble_models=[resolve(args.experiment_dir,i,'model.keras').name for i in args.ensemble_models]
+        if args.online_resume: restore_online(args,explicit)
+        if args.live_resume: args.live_resume=resolve(args.experiment_dir,args.live_resume,'live_state.json').name
+    except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
+    from framework.experiment import Experiment
+    Experiment.profile_name = args.config
+    Experiment.profile_yaml = raw_yaml
+    if args.manual:
+        sys.exit(0 if show_manual(interactive=sys.stdin.isatty()) else 1)
+    if len(sys.argv) == 1 and sys.stdin.isatty():
+        try:
+            if input('Show framework manual? [y/N]: ').strip().lower() in ('y', 'yes'):
+                sys.exit(0 if show_manual(interactive=True) else 1)
+        except (EOFError, KeyboardInterrupt):
+            print()
+            sys.exit(0)
+    if args.live_online or args.live_ensemble_online:
+        if 'loss' in explicit: print('Note: --loss does not override saved expert losses in online mode.', file=sys.stderr)
+        import math
+        if args.live_online==args.live_ensemble_online or any((args.live,args.live_ensemble,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate,args.data)):
+            p.error('Online mode is a separate operation')
+        if not math.isfinite(args.online_learning_rate) or args.online_learning_rate<=0 or (args.online_interval is not None and args.online_interval<1) or (args.online_method=='incremental' and args.online_interval not in (None,1)) or args.live_limit<0 or not 2<=args.calibration_minimum<=args.calibration_window: p.error('Invalid online settings')
+        if args.online_resume and Path(args.online_resume).name!=args.online_resume: p.error('Expected online experiment ID')
+        from framework.live_ensemble import discover_experts,choose_settings
+        from framework.online_learning import choose_scope
+        from framework.live_online import run_live_online
+        from framework.live_ensemble_online import run_live_ensemble_online
+        try:
+            experts=discover_experts(args.experiment_dir)
+            if args.live_ensemble_online:
+                if args.model_id: raise ValueError('Use --ensemble-models')
+                explicit_horizon=args.online_resume or 'horizon' in explicit
+                h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
+                args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
+                with Experiment(replace(profile,horizon=h),False,args.experiment_dir,exp_name=args.exp_name or 'ensemble_online') as run:
+                    run_live_ensemble_online(experts,h,run,args,method,strategy)
+            else:
+                if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
+                if args.model_id: experts=[e for e in experts if e.id==args.model_id]
+                if not experts: raise ValueError('No matching expert')
+                if len(experts)>1:
+                    if not sys.stdin.isatty(): raise ValueError('Specify --model-id')
+                    for i,e in enumerate(experts,1): print(i,e.id)
+                    i=int(input('Expert number [1]: ').strip() or '1')
+                    if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
+                    experts=[experts[i-1]]
+                args.online_scope=choose_scope('individual',args.online_scope)
+                with Experiment(replace(profile,horizon=experts[0].cfg.horizon),False,args.experiment_dir,exp_name=args.exp_name or 'live_online') as run:
+                    run_live_online(experts[0],run,args)
+        except ValueError as exc: p.error(str(exc))
+        except (EOFError,KeyboardInterrupt): sys.exit(130)
+        sys.exit(0)
+    if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or args.online_learning_rate!=1e-5: p.error('Online options require online mode')
+    if args.live_ensemble:
+        if any((args.live,args.live_resume,args.model_id,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)):
+            p.error("Ensemble live is a separate operation")
+        if args.live_limit<0 or not 2<=args.calibration_minimum<=args.calibration_window: p.error("Invalid live settings")
+        from framework.live_ensemble import discover_experts, choose_settings, run_live_ensemble
+        try:
+            experts=discover_experts(args.experiment_dir)
+            explicit_horizon=any(a=="--horizon" or a.startswith("--horizon=") for a in sys.argv[1:])
+            horizon,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
+            with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,exp_name=args.exp_name or "ensemble_live") as run:
+                run_live_ensemble(experts,replace(profile,horizon=horizon),run,args.calibration_window,args.calibration_minimum,method,args.experiment_dir,plot=not args.no_live_plot,limit=args.live_limit,strategy=strategy)
+        except ValueError as exc: p.error(str(exc))
+        except (EOFError, KeyboardInterrupt): sys.exit(130)
+        sys.exit(0)
+    if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: p.error("Ensemble options require --live-ensemble")
+    recovery=None
+    if args.live_resume:
+        if not args.live: p.error("--live-resume requires --live")
+        from framework.registry import read
+        if Path(args.live_resume).name != args.live_resume: p.error("Expected experiment ID")
+        recovery=read(args.experiment_dir/args.live_resume/"live_state.json")
+        if args.model_id and args.model_id != recovery["identity"]["model_id"]: p.error("Recovery model mismatch")
+        args.model_id=recovery["identity"]["model_id"]
+        args.calibration_window=recovery["identity"]["window"]
+        args.calibration_minimum=recovery["identity"]["minimum"]
+    if args.live:
+        if any((args.evaluate,args.train,args.resume,args.from_scratch,args.update_data,args.prepare,args.plot,args.calibrate)): p.error("Live mode is separate")
+        args.load=True
+    if args.live_limit<0: p.error("Invalid live limit")
+    if args.plot and not args.evaluate: p.error("--plot requires --evaluate")
+    if args.calibrate and args.evaluate != "validation": p.error("Calibration requires --evaluate validation")
+    if not 2 <= args.calibration_minimum <= args.calibration_window: p.error("Invalid calibration window/minimum")
+    explicit_data = args.data is not None
+    if not explicit_data:
+        args.data = latest_dataset(Config().data_path)
+    if args.update_data:
+        if any((args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.model_id)):
+            p.error('--update-data is a separate operation')
+        if args.buffer_minutes < 0: p.error('Buffer must be nonnegative')
+        from framework.experiment import Experiment
+        from framework.data_updater import update_dataset
+        with Experiment(replace(profile,data_path=args.data),False,args.experiment_dir, exp_name=args.exp_name) as run:
+            update_dataset(args.data,run,args.buffer_minutes)
+        sys.exit(0)
+    if args.evaluate:
+        if args.train or args.resume or args.from_scratch: p.error('Evaluation is separate from training')
+        args.load=True
+    elif args.model_id and not (args.live or args.load or args.resume): p.error('--model-id requires load, resume, evaluation or live')
+    if args.from_scratch or args.resume: args.train=True
+    args.prepare = args.prepare or args.train
+    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs)
+    if args.suite:
+        if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
+        from framework.experiment import Experiment
+        from framework.suite import run_suite
+        with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name) as run:
+            run_suite(args,cfg,run)
+        sys.exit(0)
+    from framework.registry import discover, read, manifest
+    parent=None
+    if args.model_id:
+        from dataclasses import fields
+        from config import CLI_FIELDS
+        folder=resolve(args.experiment_dir,args.model_id,'model.keras')
+        saved=read(folder/'config.json')
+        changes={}
+        if 'loss' not in explicit:
+            changes['loss'] = saved.get('loss', 'mse')
+        elif args.loss != saved.get('loss', 'mse'):
+            p.error('Requested loss differs from saved model; use from-scratch to change loss')
+        for field in fields(Config):
+            k=field.name; cli=CLI_FIELDS.get(k,k)
+            if k=='data_path' or k not in saved: continue
+            if cli not in explicit: changes[k]=saved[k]
+        cfg=replace(cfg,**changes)
+    if args.train or args.load or len(sys.argv)==1:
+        candidates=discover(args.experiment_dir,cfg)
+        if args.load or args.resume:
+            if not candidates: p.error('No compatible completed model found')
+            parent=next((c for c in candidates if c.name==args.model_id),None) if args.model_id else candidates[0]
+            if parent is None: p.error("Requested compatible model not found")
+        elif not args.from_scratch and sys.stdin.isatty():
+            if candidates:
+                print('Compatible models:')
+                for i,folder in enumerate(candidates,1): print(f'{i}: {folder.name}')
+                choice=input('Load [1], train from scratch [2], continue training [3], exit [4] (default 1): ').strip() or '1'
+                if choice=='4': sys.exit(0)
+                if choice not in ('1','2','3'): p.error('Invalid selection')
+                if choice in ('1','3'):
+                    index=int(input('Model number [1]: ').strip() or '1')
+                    if not 1<=index<=len(candidates): p.error('Invalid model number')
+                    parent=candidates[index-1]; args.load=choice=='1'; args.train=choice=='3'
+                else: args.train=True
+            elif not args.train:
+                args.train=input('No compatible model. Train from scratch? [y/N]: ').lower()=='y'
+                if not args.train: sys.exit(0)
+    if parent is not None and not explicit_data and not args.live:
+        cfg = replace(cfg, data_path=model_dataset(parent))
+    print(f"Dataset: {cfg.data_path}")
+    if args.load:
+        from framework.model import get_builder
+        get_builder(cfg.model)
+        from tensorflow import keras
+        model=keras.models.load_model(parent/'model.keras')
+        meta=read(parent/'preprocessing.json'); scaling=read(parent/'target_scaling.json')
+        if model.input_shape[-1]!=len(meta['features']): raise ValueError('Model input mismatch')
+        print(f'Loaded {parent.name}: {model.count_params()} parameters')
+        if args.live:
+            from framework.experiment import Experiment
+            from framework.live import run_live
+            from framework.registry import digest
+            identity=dict(model_id=parent.name, model_sha256=digest(parent/"model.keras"), preprocessing_sha256=digest(parent/"preprocessing.json"), scaling_sha256=digest(parent/"target_scaling.json"), horizon=cfg.horizon, window=args.calibration_window, minimum=args.calibration_minimum)
+            if recovery and recovery["identity"] != identity: p.error("Recovery identity mismatch")
+            try:
+                with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name) as run:
+                    run.save('parent_model.json',{'experiment':str(parent.resolve())})
+                    run.save('preprocessing.json',meta); run.save('target_scaling.json',scaling)
+                    run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume)
+            except KeyboardInterrupt:
+                print("Live session stopped. Checkpoint saved.")
+                sys.exit(130)
+        elif args.evaluate:
+            from framework.experiment import Experiment
+            from framework.dataset import prepare_dataset
+            from framework.evaluator import evaluate
+            with Experiment(cfg, True, args.experiment_dir, exp_name=args.exp_name) as run:
+                fingerprint=run.fingerprint()
+                if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
+                    raise ValueError('Evaluation requires identical original dataset content')
+                df=load_data(cfg.data_path,cfg.historical_days)
+                stat=cfg.data_path.stat()
+                if fingerprint!=(stat.st_size,stat.st_mtime_ns): raise RuntimeError('Dataset changed during loading')
+                parts, fitted=prepare_dataset(df,cfg,meta)
+                for name, part in parts.items():
+                    old=read(parent/'partitions.json')[name]
+                    if list(part.X.shape)!=old['shape'] or int(part.issue_time[0])!=old['first_issue'] or int(part.target_time[-1])!=old['last_target']: raise ValueError('Partition mismatch')
+                run.save('parent_model.json',{'experiment':str(parent.resolve())})
+                run.save('preprocessing.json',fitted)
+                run.save('target_scaling.json',scaling)
+                evaluate(model,parts[args.evaluate],cfg,scaling,run,args.evaluate)
+                if args.calibrate:
+                    import pandas as pd
+                    from framework.calibration import evaluate_calibration
+                    frame=pd.read_csv(run.path/"predictions.csv",parse_dates=["issue_utc","target_utc"])
+                    evaluate_calibration(frame,cfg,run,args.calibration_window,args.calibration_minimum)
+                from framework.dashboard import save_dashboard
+                save_dashboard(run.path)
+                dashboard_path=run.path.resolve()
+            if args.plot:
+                import subprocess, os
+                env=os.environ.copy(); env.pop("MPLBACKEND",None)
+                subprocess.run([sys.executable,"-m","framework.dashboard",str(dashboard_path)],cwd=Path(__file__).resolve().parent,env=env,check=True)
+        else:
+            print('Saved preprocessing and target scaling loaded.')
+        sys.exit(0)
+    args.prepare=args.prepare or args.train
+    from framework.experiment import Experiment
+    import numpy as np
+    with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name) as run:
+        fingerprint = run.fingerprint()
+        if parent is not None:
+            if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
+                raise ValueError('Resume requires identical dataset content; use --from-scratch for changed data')
+            run.save('parent_model.json', {'experiment':str(parent.resolve())})
+        run.logger.info('Loading dataset')
+        df = load_data(cfg.data_path, cfg.historical_days)
+        stat = cfg.data_path.stat()
+        if fingerprint != (stat.st_size, stat.st_mtime_ns):
+            raise RuntimeError('Dataset changed during loading')
+        summary = inspect_data(df)
+        run.save('dataset_summary.json', summary)
+        run.logger.info('Dataset summary:\n%s', json.dumps(summary, indent=2))
+        if args.prepare:
+            from framework.dataset import prepare_dataset
+            run.logger.info('Preparing %s features', cfg.feature_set)
+            parts, meta = prepare_dataset(df, cfg, read(parent/'preprocessing.json') if parent else None)
+            partitions = {k:{'shape':list(v.X.shape),'persistence_mae':float(np.mean(np.abs(v.future-v.current))), 'first_issue':int(v.issue_time[0]),'last_target':int(v.target_time[-1])} for k,v in parts.items()}
+            run.save('preprocessing.json', meta)
+            run.save('partitions.json', partitions)
+            run.logger.info('Partitions:\n%s', json.dumps(partitions, indent=2))
+
+            if args.train:
+                from framework.trainer import train_model
+                train_model(parts, cfg, run, parent)
+                manifest(run)
