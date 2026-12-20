@@ -156,3 +156,10 @@ number,description,command
 155,Use legacy loss-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_loss --early-stopping-monitor val_loss
 156,Monitor actual USD price MAE,python main.py --config run01 --from-scratch --checkpoint-monitor val_price_mae --early-stopping-monitor val_price_mae
 157,Plateau scheduling with USD MAE,python main.py --config run01 --from-scratch --lr-scheduler plateau --lr-monitor val_price_mae
+158,Online individual LR: constant,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler constant
+159,Online individual LR: cosine_restart,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler cosine_restart
+160,Online individual LR: plateau,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler plateau
+161,Online individual LR: adaptive,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler adaptive
+162,Online ensemble cosine restart LR,python main.py --live-ensemble-online --ensemble-method mean --online-lr-scheduler cosine_restart
+163,Online scheduler from selected YAML profile,python main.py --config run01 --live-online --model-id MODEL_ID
+164,Override profile scheduler with constant,python main.py --config run01 --live-online --model-id MODEL_ID --online-lr-scheduler constant

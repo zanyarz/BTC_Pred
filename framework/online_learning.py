@@ -7,6 +7,7 @@ from pathlib import Path
 from framework.live import candles,make_features,reconstruct,forecast_chart,ask_price_api,load_price_apis,fetch_chart_price
 from framework.registry import read,digest
 from framework.data_loader import load_data,COLUMNS
+from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance
 
 
 def objective_metadata(experts, method, scope):
@@ -202,6 +203,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     days=[e.cfg.historical_days or getattr(args,'online_days',None) for e in experts]
     if any(d is None or d<=0 for d in days): raise ValueError('All-history experts require --online-days')
     settings=dict(experts=[e.identity for e in experts],horizon=horizon,method=method,strategy=strategy,online_method=mode,lr=args.online_learning_rate,interval=interval,window=args.calibration_window,minimum=args.calibration_minimum,scope=scope,days=days,version=2)
+    policy=options(args); validate(policy)
+    settings.update(policy)
     fusion=None; fs=None; models=[]; train_fusion=None; saved_models=[]; saved_fusion=None
     def load(path,training):
         with tf.device('/GPU:0' if training and tf.config.list_logical_devices('GPU') else '/CPU:0'):
@@ -212,7 +215,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         return m
     if args.online_resume:
         old=root/args.online_resume; folder=old/'online_snapshots'/read(old/'online_latest.json')['generation']; state=read(folder/'state.json')
-        if state['settings']!=settings: raise ValueError('Recovery settings mismatch')
+        if {**LR_DEFAULTS, **state['settings']}!=settings: raise ValueError('Recovery settings mismatch')
+        state['settings']=settings
         frame=load_data(folder/'dataset.csv',None)[COLUMNS]; fs=state['fs']
     else:
         sources=[read(root/e.id/'data_source.json') for e in experts]
@@ -245,6 +249,11 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     state["chart_provider"] = provider[0]
     run.logger.info("Actual chart price provider: %s (display only)", provider[0])
     adaptive=[*models,train_fusion]
+    state.setdefault('lr_states',[initial(args.online_learning_rate) if m is not None else None for m in adaptive])
+    state.setdefault('lr_scores',[[0,0.,0.] for m in adaptive])
+    for m,ls in zip(adaptive,state['lr_states']):
+        if m is not None: m.optimizer.learning_rate.assign(ls['lr'])
+    expert_indices={e.id:i for i,e in enumerate(experts)}
     def iterations(): return [optimizer_iteration(m) for m in adaptive]
     if args.online_resume:
         restored=iterations()
@@ -268,6 +277,12 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     def fx(prices,current): return ((np.asarray(prices)/current-1-fs['center'])/np.asarray(fs['scale'])).astype('float32')
     def work(batches,rows,snapshot,st):
         started=time.monotonic()
+        active=[bool(len(y)) for _,y in batches]+[bool(rows)]
+        for i,(m,has_data) in enumerate(zip(adaptive,active)):
+            if m is not None and has_data:
+                lr=advance(st['lr_states'][i],st['lr_scores'][i],args.online_learning_rate,policy)
+                m.optimizer.learning_rate.assign(lr)
+                run.logger.info('Online LR | model %d | generation %d | %s | %.9g',i,st['generation'],policy['online_lr_scheduler'],lr)
         weights=train_generation(models,train_fusion,batches,rows,mode,[e.cfg.batch_size for e in experts],run.logger,steps)
         run.logger.info('Saving recovery checkpoint for generation %d',st['generation'])
         checkpoint(snapshot,st)
@@ -285,7 +300,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 # Main thread alone publishes; no inference occurs during this swap.
                 for m,w in zip([e.model for e in experts]+[fusion],weights):
                     if w is not None: m.set_weights(w)
-                for k in ('trained','epoch','generation','fusion_trained'): state[k]=st[k]
+                for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
                 run.logger.info('Published generation %d | training/checkpoint %.3fs | submission-to-publication %.3fs',state['generation'],duration,time.monotonic()-submitted_at)
             issued_before=state['issued']
             try:
@@ -349,12 +364,14 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 for r in state['pending']:
                     if r['target_utc']>issue: remaining.append(r); continue
                     if issue-r['target_utc']<=10:
-                        r=dict(r,actual=current,actual_utc=issue); scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
+                        r=dict(r,actual=current,actual_utc=issue); observe(state['lr_scores'][-1],r['predicted'],current,r['current']) if train_fusion is not None else None; scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
                 state['pending']=remaining
                 remaining=[]
                 for r in state['expert_pending']:
                     if r['target_utc']>issue: remaining.append(r); continue
-                    if issue-r['target_utc']<=10: append(run.path/'expert_scores.csv',dict(r,actual=current,actual_utc=issue))
+                    if issue-r['target_utc']<=10:
+                        observe(state['lr_scores'][expert_indices[r['model_id']]],r['predicted'],current,r['current'])
+                        append(run.path/'expert_scores.csv',dict(r,actual=current,actual_utc=issue))
                 state['expert_pending']=remaining
                 prices=[]
                 for e in experts:
@@ -405,6 +422,6 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 run.logger.exception('Final training failed; previous checkpoint retained'); result=None; failed=True
             if result is not None:
                 _,st,_=result
-                for k in ('trained','epoch','generation','fusion_trained'): state[k]=st[k]
+                for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
             if not failed: checkpoint(frame,state)
         if fig is not None: plt.close(fig)

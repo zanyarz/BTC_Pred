@@ -57,7 +57,10 @@ NORMS = ('none','standard','robust')
 
 ONLINE = {'Online individual','Online ensemble'}
 
+from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES as ONLINE_LR_CHOICES, validate as validate_online_lr
+
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
+DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
 
 
@@ -154,6 +157,10 @@ def build_command(action, v):
         if not math.isfinite(lr) or lr<=0: raise ValueError('Online learning rate must be positive and finite')
 
         add('online_learning_rate',lr)
+        policy={k:type(default)(v.get(k,str(default))) for k,default in ONLINE_LR_DEFAULTS.items()}
+        validate_online_lr(policy)
+        for key,value in policy.items():
+            add(key,value)
 
         if v['online_interval'].strip():
 
@@ -407,7 +414,7 @@ class Builder:
 
         if isinstance(v,tk.BooleanVar): widget=ttk.Checkbutton(self.form,variable=v)
 
-        elif choices: widget=ttk.Combobox(self.form,textvariable=v,values=choices,state='readonly' if k in ('features','normalization','target','activation','activation_res','loss','checkpoint_monitor','early_stopping_monitor','lr_monitor','ensemble_method','ensemble_strategy','online_method','online_scope') else 'normal')
+        elif choices: widget=ttk.Combobox(self.form,textvariable=v,values=choices,state='readonly' if k in ('features','normalization','target','activation','activation_res','loss','checkpoint_monitor','early_stopping_monitor','lr_monitor','ensemble_method','ensemble_strategy','online_method','online_scope','online_lr_scheduler') else 'normal')
 
         else: widget=ttk.Entry(self.form,textvariable=v)
 
@@ -461,6 +468,9 @@ class Builder:
 
                 f('online_learning_rate','Online learning rate'); f('online_interval','Interval minutes (blank = default)')
 
+                f('online_lr_scheduler','Online LR scheduler',ONLINE_LR_CHOICES)
+                for key in ONLINE_LR_DEFAULTS:
+                    if key!='online_lr_scheduler': f(key,key.replace('_',' ').capitalize())
                 f('online_days','Window for all-history experts (optional)'); f('online_resume','Previous online experiment ID (optional)')
 
             f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')

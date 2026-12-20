@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V8.5
+# BTC OHLCV Research Framework (with Unified Attention) - V8.6
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -389,7 +389,31 @@ python main.py --live-online --model-id MODEL_ID --online-method epoch --online-
 
 Serving and adaptive models are separate. A background worker trains, verifies and checkpoints the updated generation before publication; inference continues on the previous generation during training. Delayed labels, training cursors and pending observations are tracked. Invalid developing observations may be deferred or skipped. Polling is best effort, not a real-time deadline. Failed adaptation requires recovery from the last committed state; uncommitted observations can be lost on abrupt termination.
 
-### 4.6. Recovery
+#### Online learning rate scheduling
+
+The default `constant` preserves previous behavior. All policies retain the saved expert loss, optimizer and optimizer slots; only the global LR changes. Schedulers operate independently for each adaptive expert and, where enabled, the fusion model. Frozen models are not scheduled. Offline callback policies are not inherited.
+
+| CLI option | Default / meaning |
+|---|---|
+| `--online-lr-scheduler` | `constant`, `cosine_restart`, `plateau`, `adaptive` |
+| `--online-lr-cycle` | 60 nonempty training generations per model |
+| `--online-min-lr-ratio` | 0.1 times initial online LR |
+| `--online-max-lr-ratio` | 2.0 times initial online LR (adaptive only) |
+| `--online-lr-window` | 60 newly matured forecast scores minimum per evaluation block |
+| `--online-lr-patience` | 3 non-improving evaluation blocks (plateau) |
+| `--online-lr-factor` | 0.5; multiply to reduce, divide to increase |
+| `--online-lr-threshold` | 0.05 relative change threshold |
+
+Cosine restarts use a discrete cosine cycle, starting at the initial online LR. Plateau and adaptive use the ratio of summed absolute forecast errors to summed persistence errors from disjoint blocks of previously issued, matured live forecasts. Blocks may contain forecasts from multiple generations and are consumed only when a model trains. Zero persistence-error blocks are skipped. Plateau compares against the best observed block; adaptive compares with the previous block, increasing LR on deterioration and reducing on improvement. This is an experimental heuristic, not a proven drift detector. No candidate rollback is performed. Forecasts can overlap in time. Scheduler state, score totals and settings are checkpointed; old sessions without scheduler settings recover as constant. Online LR scheduler controls are available in every YAML profile, CLI and Command Builder. For new sessions, explicit CLI options override the selected profile, which overrides framework defaults. The Command Builder loads profile values and emits the displayed online scheduler settings explicitly. Offline training ignores these controls. Recovery restores saved session settings and rejects conflicting explicit CLI overrides; legacy sessions default to constant.
+
+```bash
+python main.py --live-online --model-id MODEL_ID --online-lr-scheduler cosine_restart
+python main.py --live-online --model-id MODEL_ID --online-lr-scheduler plateau
+python main.py --live-online --model-id MODEL_ID --online-lr-scheduler adaptive
+python main.py --online-resume ONLINE_ID
+```
+
+## 4.6. Recovery
 
 **Adaptive online session:** only the previous online experiment ID is required (not the parent offline model ID).
 
@@ -502,6 +526,7 @@ Additional operation flags:
 | `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
 | `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual recovery |
 | `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
+| `--online-lr-scheduler`, `--online-lr-cycle`, `--online-lr-window`, `--online-lr-patience`, `--online-lr-factor`, `--online-lr-threshold`, `--online-min-lr-ratio`, `--online-max-lr-ratio` | Online LR scheduling controls |
 | `--live-online`, `--live-ensemble-online`, `--online-resume` | Adaptive inference and recovery |
 | `--online-method`, `--online-learning-rate`, `--online-interval`, `--online-days`, `--online-scope` | Online adaptation controls |
 | `--live-limit`, `--no-live-plot` | Live execution and display |

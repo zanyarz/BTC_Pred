@@ -43,7 +43,17 @@ class Config:
     checkpoint_monitor: str = 'val_mae'
     early_stopping_monitor: str = 'val_mae'
     lr_monitor: str = 'val_mae'
+    online_lr_scheduler: str = 'constant'
+    online_lr_cycle: int = 60
+    online_min_lr_ratio: float = 0.1
+    online_lr_window: int = 60
+    online_lr_patience: int = 3
+    online_lr_factor: float = 0.5
+    online_lr_threshold: float = 0.05
+    online_max_lr_ratio: float = 2.0
     def __post_init__(self):
+        from framework.online_scheduler import options, validate
+        validate(options(self))
         import math
         if any(m not in MONITORS for m in (self.checkpoint_monitor, self.early_stopping_monitor, self.lr_monitor)):
             raise ValueError('Unsupported checkpoint or early stopping monitor')

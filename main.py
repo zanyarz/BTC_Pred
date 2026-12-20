@@ -119,11 +119,14 @@ def append_command_history():
 
 if __name__ == '__main__':
     append_command_history()
-    p = argparse.ArgumentParser(description='V8.4 BTC OHLCV research framework')
+    p = argparse.ArgumentParser(description='V8.6 BTC OHLCV research framework')
     p.add_argument('--live-online', action='store_true')
     p.add_argument('--live-ensemble-online', action='store_true')
     p.add_argument('--online-method', choices=('incremental','epoch'), default='incremental')
     p.add_argument('--online-learning-rate', type=float, default=1e-5)
+    from framework.online_scheduler import DEFAULTS as lr_defaults, CHOICES as lr_choices
+    for key,value in lr_defaults.items():
+        p.add_argument('--'+key.replace('_','-'), default=value, type=type(value), **({'choices':lr_choices} if key=='online_lr_scheduler' else {}))
     p.add_argument('--online-interval', type=int)
     p.add_argument('--online-resume')
     p.add_argument('--online-scope', choices=('experts','fusion','both'))
@@ -230,6 +233,9 @@ if __name__ == '__main__':
         if not math.isfinite(args.online_learning_rate) or args.online_learning_rate<=0 or (args.online_interval is not None and args.online_interval<1) or (args.online_method=='incremental' and args.online_interval not in (None,1)) or args.live_limit<0 or not 2<=args.calibration_minimum<=args.calibration_window: p.error('Invalid online settings')
         if args.online_resume and Path(args.online_resume).name!=args.online_resume: p.error('Expected online experiment ID')
         from framework.live_ensemble import discover_experts,choose_settings
+        from framework.online_scheduler import options, validate
+        try: validate(options(args))
+        except ValueError as exc: p.error(str(exc))
         from framework.online_learning import choose_scope
         from framework.live_online import run_live_online
         from framework.live_ensemble_online import run_live_ensemble_online
@@ -240,7 +246,7 @@ if __name__ == '__main__':
                 explicit_horizon=args.online_resume or 'horizon' in explicit
                 h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
                 args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
-                with Experiment(replace(profile,horizon=h),False,args.experiment_dir,exp_name=args.exp_name or 'ensemble_online') as run:
+                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or 'ensemble_online') as run:
                     run_live_ensemble_online(experts,h,run,args,method,strategy)
             else:
                 if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
@@ -253,11 +259,13 @@ if __name__ == '__main__':
                     if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
                     experts=[experts[i-1]]
                 args.online_scope=choose_scope('individual',args.online_scope)
-                with Experiment(replace(profile,horizon=experts[0].cfg.horizon),False,args.experiment_dir,exp_name=args.exp_name or 'live_online') as run:
+                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or 'live_online') as run:
                     run_live_online(experts[0],run,args)
         except ValueError as exc: p.error(str(exc))
         except (EOFError,KeyboardInterrupt): sys.exit(130)
         sys.exit(0)
+    from framework.online_scheduler import DEFAULTS as online_lr_defaults
+    if explicit.intersection(online_lr_defaults): p.error('Online LR options require online mode')
     if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or args.online_learning_rate!=1e-5: p.error('Online options require online mode')
     if args.live_ensemble:
         if any((args.live,args.live_resume,args.model_id,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)):
@@ -309,7 +317,7 @@ if __name__ == '__main__':
     elif args.model_id and not (args.live or args.load or args.resume): p.error('--model-id requires load, resume, evaluation or live')
     if args.from_scratch or args.resume: args.train=True
     args.prepare = args.prepare or args.train
-    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs)
+    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
     if args.suite:
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment

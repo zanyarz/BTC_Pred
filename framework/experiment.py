@@ -46,7 +46,7 @@ class Experiment:
         tmp.replace(path)
     def __enter__(self):
         self.save('status.json', {'status':'running','started_utc':self.started})
-        self.save('config.json', {'framework_version':'8.4','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, **asdict(self.cfg)})
+        self.save('config.json', {'framework_version':'8.6','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, **asdict(self.cfg)})
         if self.profile_yaml is not None:
             (self.path / 'config_source.yaml').write_text(self.profile_yaml, encoding='utf-8')
         self.save('environment.json', {'python':sys.version,'platform':platform.platform(),'numpy':np.__version__,'pandas':pd.__version__})

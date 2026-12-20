@@ -37,6 +37,8 @@ def restore_online(args, explicit):
     restore('live_online',individual); restore('live_ensemble_online',not individual)
     for key, saved in [('online_method','online_method'),('online_learning_rate','lr'),('online_interval','interval'),('online_scope','scope'),('horizon','horizon'),('calibration_window','window'),('calibration_minimum','minimum')]:
         restore(key,settings[saved])
+    from framework.online_scheduler import DEFAULTS
+    for key,default in DEFAULTS.items(): restore(key,settings.get(key,default))
     restore('ensemble_method',None if individual else settings['method']); restore('ensemble_strategy',settings['strategy'])
     restore('model_id',ids[0] if individual else None); restore('ensemble_models',None if individual else ids)
     all_history = [d for i,d in zip(ids,settings['days']) if not read(resolve(args.experiment_dir,i,'model.keras')/'config.json')['historical_days']]
