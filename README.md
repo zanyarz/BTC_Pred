@@ -1,6 +1,6 @@
 # BTC OHLCV Research Framework - V8.4
 
-An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data.
+A Tensorflow+Keras implementation of an end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data.
 
 ## Framework at a glance
 
