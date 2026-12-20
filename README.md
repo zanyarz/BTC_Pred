@@ -2,6 +2,23 @@
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data.
 
+## Framework at a glance
+
+From raw market data to continuously adapting deep learning models — one integrated research pipeline.
+
+- **Data acquisition & management** — automated historical dataset download, market data updates, immutable snapshots and dataset provenance.
+- **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations and configurable forecast horizons.
+- **Architecture research** — plug-and-play Keras architectures with automatic discovery, unified attention, residual cross-attention and configurable depth, width and activations.
+- **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
+- **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
+- **Automated experimentation** — YAML profiles, CLI overrides, controlled experiment suites and reproducible comparisons.
+- **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
+- **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
+- **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
+- **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and experiment-ID-only adaptive session recovery.
+- **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
+- **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
+
 ## Getting started
 
 1. Clone or download the repository and enter its root directory (`BTC_Pred` in the examples).
