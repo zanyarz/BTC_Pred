@@ -11,7 +11,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
-- **Automated experimentation** — YAML profiles, CLI overrides, controlled experiment suites and reproducible comparisons.
+- **Automated experimentation** — YAML profiles, CLI overrides, automated feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
@@ -269,6 +269,20 @@ Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`. Activation
 python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 44
 ```
 
+Compare all nine training objectives with a fixed architecture and profile:
+
+```bash
+python main.py --config run02 --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
+```
+
+Combine dimensions as needed:
+
+```bash
+python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
+```
+
+The suite trains one fresh model per unique Cartesian combination (16 in the second example). Omitted dimensions inherit the effective configuration, including `--loss` when `--suite-losses` is absent. Explicit suite dimensions appear in child experiment labels (for example `run02_loss_huber`). Each child is evaluated on validation data, and results are ranked by common USD MAE, not by training loss. The graphical Command Builder accepts space-separated loss identifiers and shows the model count; the Command Center includes ready-to-run examples. Suite options require `--suite`.
+
 Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Interrupted suites do not automatically resume. Avoid concurrent experiments during a suite.
 
 ### 3.7. Evaluate and visualize
@@ -397,7 +411,7 @@ This restores the saved model identity and calibration settings in a new segment
 | Terminal Command Center | `python main.py --manual` |
 | Graphical Command Builder | `python main_command_builder.py` |
 
-The GUI generates commands for execution in the activated terminal. `command_center.csv` contains 149 numbered examples in the supplied catalog patch. The loss dropdown and CLI choices use the same centralized catalog in `framework/losses.py`. Some historical presets reference the original `tf-arm` environment; activate your installed environment instead.
+The GUI generates commands for execution in the activated terminal. `command_center.csv` contains 153 numbered examples. The loss dropdown and CLI choices use the same centralized catalog in `framework/losses.py`. Some historical presets reference the original `tf-arm` environment; activate your installed environment instead.
 
 ## 6. Reproducibility, artifacts and verification
 
@@ -415,7 +429,7 @@ Each experiment has a unique ID under `experiments/` (override with `--experimen
 | `live_forecasts.csv`, `live_scores.csv`, `live_state.json`, `live_summary.json` | Live forecasts, matured scores and static recovery |
 | `ensemble_models.json`, `expert_scores.csv`, `fusion.keras`, `fusion_scaling.json` | Ensemble membership and fusion |
 | `online_objectives.json`, `online_latest.json`, `online_snapshots/` | Online objectives and committed recovery state |
-| `suite_plan.json`, `suite_progress.json`, `suite_results.csv` | Suite results |
+| `suite_plan.json`, `suite_progress.json`, `suite_results.csv`, `suite_comparison.png` | Suite plan, progress, loss-aware validation ranking and comparison plot |
 | `logs/exp_cmds_log.txt` | Invocation history, including failed commands |
 
 ```bash
@@ -424,6 +438,8 @@ python -m unittest discover -s test_utils -p test_losses.py -v
 python main.py --help
 python main_command_builder.py
 ```
+
+Loss-suite synchronization: eight focused suite and online Command Builder tests passed in a CPU-side audit environment without TensorFlow. Full training and regression verification remains required on the target environment.
 
 Release verification status: the previous consistency patch passed 72 tests on the original Mac environment. The expanded loss catalog contains 75 tests (nine dedicated loss tests); local full results after the catalog patch and fresh installation are not independently confirmed here. Mac environment creation was reported successful. The downloader's file handling was tested with simulated downloads; a real download, learned-fusion recovery after a nonzero fusion update, extended stability and other platform installations remain to be confirmed. No forecasting superiority or trading profitability is claimed. Completed-candle offline training and developing-candle live inference differ; prospective evaluation is essential.
 
@@ -475,7 +491,7 @@ Additional operation flags:
 | `--evaluate`, `--model-id` | Validation/test and exact saved model selection |
 | `--calibrate`, `--plot` | Validation calibration and offline evaluation dashboard |
 | `--calibration-window`, `--calibration-minimum` | Defaults 60 and 12; minimum between 2 and window |
-| `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-calibrate` | Validation experiment grid |
+| `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
 | `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual recovery |
 | `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
 | `--live-online`, `--live-ensemble-online`, `--online-resume` | Adaptive inference and recovery |

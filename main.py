@@ -178,9 +178,10 @@ if __name__ == '__main__':
     p.add_argument("--live-limit", type=int, default=0)
     p.add_argument("--live-resume", help="Resume from a previous live experiment ID in a new segment")
     p.add_argument('--suite', action='store_true')
-    p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'], default=['relative','extended'])
-    p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'], default=['standard','robust'])
+    p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
+    p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'])
     p.add_argument('--suite-seeds', nargs='+', type=int)
+    p.add_argument('--suite-losses', nargs='+', choices=LOSS_NAMES, help='Compare selected losses in a fresh-model validation suite; defaults to configured loss')
     p.add_argument('--suite-calibrate', action='store_true')
     p.add_argument('--manual', action='store_true', help='Display command center; select commands interactively in a terminal')
     for key in ('heads','key_dim','blocks','ff_dim','train_fraction','validation_fraction'):
@@ -194,6 +195,10 @@ if __name__ == '__main__':
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     args = p.parse_args()
+    if not args.suite and any((args.suite_features, args.suite_normalizations, args.suite_seeds, args.suite_losses, args.suite_calibrate)):
+        p.error("Suite options require --suite")
+    if args.suite and any((args.update_data, args.live_ensemble, args.live_online, args.live_ensemble_online, args.online_resume, args.live_resume)):
+        p.error("--suite is a separate operation")
     from framework.experiment_resolver import resolve, restore_online
     explicit = {p._option_string_actions[token.split('=')[0]].dest for token in sys.argv[1:] if token.split('=')[0] in p._option_string_actions}
     try:

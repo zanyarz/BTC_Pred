@@ -148,3 +148,7 @@ number,description,command
 147,Train with Power (p 1.5) loss,python main.py --config run01 --from-scratch --loss power --exp-name power_test
 148,Train with Quantile (tau 0.75) loss,python main.py --config run01 --from-scratch --loss quantile --exp-name quantile_test
 149,Train with Cauchy (c 0.1) loss,python main.py --config run01 --from-scratch --loss cauchy --exp-name cauchy_test
+150,Compare two losses in a quick validation suite,python main.py --config run01 --suite --suite-losses mse mae --epochs 3 --warmup-epochs 0 --exp-name loss_smoke
+151,Compare all nine losses on a fixed profile,python main.py --config run02 --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
+152,Compare losses across multiple seeds with calibration,python main.py --config run01 --suite --suite-losses mse huber --suite-seeds 42 43 44 --suite-calibrate --exp-name loss_seed
+153,Compare features normalization seeds and losses,python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
