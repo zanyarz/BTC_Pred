@@ -489,14 +489,14 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
                     r=engine.pending.pop(target)
                     if issue-target>max(2*poll,10): expired+=1; continue
                     r=dict(r,actual=price,actual_utc=issue,match_delay_seconds=issue-target)
-                    if policy: policy.mature(r,price)
+                    if policy: policy.mature(r,price,logger=run.logger)
                     engine.history.append(price-r['predicted'])
                     scored.append(r); total+=1
                     sums+=np.abs(np.array([r[k] for k in ('predicted','bias_corrected','affine_corrected','persistence')])-price)
                     append(run.path/'live_scores.csv',r)
                 row=engine.predict(frame,issue=issue)
                 if row:
-                    if policy: policy.issue(row)
+                    if policy: policy.issue(row,logger=run.logger)
                     row['poll_seconds']=poll; count+=1
                     append(run.path/'live_forecasts.csv',row); checkpoint()
                     run.logger.info('Rolling forecast %s -> %s | actual %.2f predicted %.2f | correction %+.2f | corrected %.2f | matured %d',issue,row['target_utc'],price,row['predicted'],row['bias_correction_usd'],row['bias_corrected'],total)

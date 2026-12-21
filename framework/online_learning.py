@@ -381,6 +381,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                             action=control_rl.choose(context)
                             state['control_errors']=[]
                             st['rl_lr_multiplier']=[1.,.5,.25][action]
+                            run.logger.info('RL control | generation %d | action %d | LR multiplier %.2f | updates %d',st['generation'],action,st['rl_lr_multiplier'],control_rl.updates)
                             st['control_transition']=[context,action]; st['control_errors']=[]
                             st['forecast_rl']=copy.deepcopy(forecast_rl.agent.dump()); st['control_rl']=copy.deepcopy(control_rl.dump())
                         submitted_at=time.monotonic()
@@ -396,11 +397,12 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     if r['target_utc']>issue: remaining.append(r); continue
                     if issue-r['target_utc']<=10:
                         if forecast_rl:
-                            forecast_rl.mature(r,current)
+                            forecast_rl.mature(r,current,logger=run.logger)
                             error=abs(r['rl_baseline']-current)/r['current']
                             state['control_errors']=(state['control_errors']+[error])[-300:]
                             if r.get('rl_control') is not None:
                                 context,action=r['rl_control']; control_rl.update(context,action,-error*1000,str(bucket(error)))
+                                run.logger.info('RL control reward | action %d | reward %+.6f | cumulative reward %+.6f (since update %d) | updates %d',action,-error*1000,control_rl.cumulative_reward,control_rl.reward_start_update,control_rl.updates)
                         r=dict(r,actual=current,actual_utc=issue); observe(state['lr_scores'][-1],r['predicted'],current,r['current']) if train_fusion is not None else None; scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
                 state['pending']=remaining
                 remaining=[]
@@ -422,7 +424,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 correction=float(np.mean(state['history'])) if len(state['history'])>=args.calibration_minimum else 0.
                 row=dict(issue_utc=issue,target_utc=issue+60*horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,expert_prices=json.dumps(prices),generation=state['generation'])
                 if forecast_rl:
-                    forecast_rl.issue(row,prices if method!='individual' else (),[e.cfg.horizon for e in experts] if method!='individual' else (),horizon)
+                    forecast_rl.issue(row,prices if method!='individual' else (),[e.cfg.horizon for e in experts] if method!='individual' else (),horizon,logger=run.logger)
                     row['rl_control']=state['control_transition']
                 if time.time()<row['target_utc']:
                     state['pending'].append(row); state['issued']+=1; append(run.path/'live_forecasts.csv',row)
