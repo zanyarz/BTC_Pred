@@ -30,7 +30,7 @@ class SuiteTests(unittest.TestCase):
         import subprocess, sys
         from pathlib import Path
         script = Path(__file__).resolve().parents[1] / 'main.py'
-        for flags in (['--suite-losses', 'mse'], ['--suite', '--suite-losses', 'unknown'], ['--suite', '--update-data']):
+        for flags in (['--suite-configs','run02'], ['--suite','--suite-configs','run02','--config','run03'], ['--suite','--suite-configs','missing_profile'], ['--suite-losses', 'mse'], ['--suite', '--suite-losses', 'unknown'], ['--suite', '--update-data']):
             result = subprocess.run([sys.executable, str(script), *flags], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2, result.stderr)
 
@@ -69,3 +69,44 @@ class SuiteTests(unittest.TestCase):
             self.assertFalse(list(root.glob("suite_*")))
             self.assertFalse(any(p.is_dir() for p in (root / "_suites").iterdir()))
             self.assertFalse((root.parent / 'suites').exists())
+
+    def test_multi_config_cases(self):
+        from argparse import Namespace
+        from config import load_config
+        from framework.suite import profile_cases
+        profiles = [(Namespace(config=name, suite_features=None, suite_normalizations=None,
+                               suite_seeds=None, suite_losses=['mae']), load_config(name)[0])
+                    for name in ('run02','run03','run04')]
+        cases = profile_cases(profiles)
+        self.assertEqual([c[0].config for c in cases], ['run02','run03','run04'])
+        self.assertEqual([c[1].blocks for c in cases], [2,3,4])
+        self.assertEqual([c[-1] for c in cases], ['mae']*3)
+
+    def test_multi_config_builder(self):
+        import shlex
+        from main_command_builder import DEFAULTS, build_command
+        args = shlex.split(build_command('Multi-config suite', dict(DEFAULTS, suite_configs='run02 run03 run04', suite_losses='mae')))
+        self.assertEqual(args, ['python','main.py','--suite','--suite-configs','run02','run03','run04','--suite-losses','mae'])
+        for invalid in ('run02 run02','missing_profile'):
+            with self.assertRaises(ValueError):
+                build_command('Multi-config suite', dict(DEFAULTS, suite_configs=invalid))
+
+    def test_multi_config_cli_dispatch(self):
+        import runpy, sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        script = Path(__file__).resolve().parents[1] / 'main.py'
+        with TemporaryDirectory() as tmp:
+            argv = [str(script), '--suite', '--suite-configs', 'run02', 'run03', 'run04',
+                    '--suite-losses', 'mae', '--epochs', '20', '--warmup-epochs', '0',
+                    '--experiment-dir', tmp]
+            with patch.object(sys, 'argv', argv), patch('framework.suite.run_suite') as dispatch:
+                with self.assertRaises(SystemExit) as done:
+                    runpy.run_path(str(script), run_name='__main__')
+                self.assertEqual(done.exception.code, 0)
+                profiles = dispatch.call_args.kwargs['profiles']
+                self.assertEqual([a.config for a,c in profiles], ['run02','run03','run04'])
+                self.assertEqual([c.blocks for a,c in profiles], [2,3,4])
+                self.assertEqual([c.epochs for a,c in profiles], [20]*3)
+                self.assertEqual([a.suite_losses for a,c in profiles], [['mae']]*3)

@@ -11,7 +11,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
-- **Automated experimentation** — YAML profiles, CLI overrides, automated feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
+- **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
@@ -328,6 +328,15 @@ Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`. Activation
 
 ### 3.6. Automated experiment suites
 
+Compare multiple YAML profiles with a fixed loss in one suite:
+
+```bash
+python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae
+```
+
+This trains three fresh models and produces one validation ranking. Each profile retains its own architecture and training settings; explicit CLI overrides apply to every profile. Omitted grid dimensions inherit each profile individually. Duplicate profile names are deduplicated by the CLI. Do not combine `--config` with `--suite-configs`. Profiles must share the pinned dataset, historical window, horizon and split fractions; the existing validation sample/baseline comparison guard remains active. The plan records effective settings per profile, and results and plot labels identify the profile. In the graphical Command Builder, select **Multi-config suite** and enter space-separated YAML names; the top single-profile selector is ignored in this mode. Existing single-profile suites are unchanged in usage.
+
+
 ```bash
 python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 44
 ```
@@ -640,7 +649,7 @@ Additional operation flags:
 | `--evaluate`, `--model-id` | Validation/test and exact saved model selection |
 | `--calibrate`, `--plot` | Validation calibration and offline evaluation dashboard |
 | `--calibration-window`, `--calibration-minimum` | Defaults 60 and 12; minimum between 2 and window |
-| `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
+| `--suite`, `--suite-configs`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
 | `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual/ensemble recovery |
 | `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
 | `--online-lr-scheduler`, `--online-lr-cycle`, `--online-lr-window`, `--online-lr-patience`, `--online-lr-factor`, `--online-lr-threshold`, `--online-min-lr-ratio`, `--online-max-lr-ratio` | Online LR scheduling controls |

@@ -92,27 +92,37 @@ def invoke_child(script, flags, expected_root, sha, receipt_root):
         return child
 
 
-def run_suite(args, cfg, run):
-    features = args.suite_features or [cfg.feature_set]
-    normalizations = args.suite_normalizations or [cfg.normalization]
-    seeds = args.suite_seeds or [cfg.seed]
-    losses = args.suite_losses or [cfg.loss]
+def profile_cases(profiles):
+    return [(args, cfg, f, n, seed, loss)
+            for args, cfg in profiles
+            for f, n, seed, loss in grid(
+                args.suite_features or [cfg.feature_set],
+                args.suite_normalizations or [cfg.normalization],
+                args.suite_seeds or [cfg.seed],
+                args.suite_losses or [cfg.loss])]
 
-    cases = grid(features, normalizations, seeds, losses)
 
-    source = cfg.data_path.resolve()
+def run_suite(args, cfg, run, profiles=None):
+    multi = profiles is not None
+    profiles = profiles if multi else [(args, cfg)]
+    cases = profile_cases(profiles)
+    source = profiles[0][1].data_path.resolve()
+    if any(c.data_path.resolve() != source for _, c in profiles):
+        raise ValueError('All suite profiles must use the same pinned dataset')
+    if multi and len({(c.historical_days, c.horizon, c.train_fraction, c.validation_fraction) for _, c in profiles}) != 1:
+        raise ValueError('Suite profiles must share history, horizon and split fractions for comparable validation')
     sha = digest(source)
-
     run.save('suite_plan.json', {
-        'dataset': str(source),
-        'sha256': sha,
-        'cases': cases,
-        'dimensions': ['features', 'normalization', 'seed', 'loss'],
+        'dataset': str(source), 'sha256': sha,
+        'cases': [[a.config, f, n, seed, loss] if multi else [f, n, seed, loss]
+                  for a, c, f, n, seed, loss in cases],
+        'dimensions': (['config'] if multi else []) + ['features', 'normalization', 'seed', 'loss'],
         'split': 'validation',
-        'epochs': cfg.epochs,
-        'checkpoint_monitor': cfg.checkpoint_monitor,
-        'early_stopping_monitor': cfg.early_stopping_monitor,
-        'lr_monitor': cfg.lr_monitor,
+        **({} if multi else {'epochs': cfg.epochs,
+            'checkpoint_monitor': cfg.checkpoint_monitor,
+            'early_stopping_monitor': cfg.early_stopping_monitor,
+            'lr_monitor': cfg.lr_monitor}),
+        'profiles': {a.config: vars(c) for a, c in profiles},
         'calibrate': args.suite_calibrate,
     })
 
@@ -127,7 +137,7 @@ def run_suite(args, cfg, run):
             raise RuntimeError('Dataset changed')
         return invoke_child(script, flags, expected_root, sha, None)
 
-    for f, n, s, loss in cases:
+    for args, cfg, f, n, s, loss in cases:
         common = [
             '--config', getattr(args, 'config', 'main'),
             '--heads', str(cfg.heads),
@@ -183,6 +193,8 @@ def run_suite(args, cfg, run):
             or getattr(args, 'config', 'main')
         ).strip()
 
+        if multi and args.exp_name:
+            label += '_' + args.config
         suffix = []
 
         if args.suite_features:
@@ -225,6 +237,7 @@ def run_suite(args, cfg, run):
 
         row = {
             'exp_name': label,
+            'config': args.config,
             'features': f,
             'normalization': n,
             'seed': s,
@@ -268,7 +281,7 @@ def run_suite(args, cfg, run):
     import matplotlib.pyplot as plt
 
     labels = [
-        f'{r.features}/{r.normalization}/{r.seed}/{r.loss}'
+        f'{r.config}/{r.features}/{r.normalization}/{r.seed}/{r.loss}'
         for r in frame.itertuples()
     ]
 

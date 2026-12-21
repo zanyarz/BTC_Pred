@@ -178,3 +178,4 @@ number,description,command
 177,Learned online ensemble epoch adaptation with interactive fusion loss,python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method epoch --online-scope both
 178,Adaptive individual online with saved expert loss,python main.py --config run01 --live-online-adaptive --model-id EXPERIMENT_ID
 179,Deep RL loss selected in configs/deep_rl/dqn01.yaml (Huber default; MSE or MAE supported),python main.py --config run01 --deep-trading-policy --rl-config dqn01
+180,Compare three YAML profiles using MAE in one validation suite,python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae

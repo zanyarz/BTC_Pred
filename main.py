@@ -203,6 +203,7 @@ if __name__ == '__main__':
     p.add_argument("--live-limit", type=int, default=0)
     p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
+    p.add_argument('--suite-configs', nargs='+', help='Compare YAML profiles in one validation suite')
     p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
     p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'])
     p.add_argument('--suite-seeds', nargs='+', type=int)
@@ -211,15 +212,18 @@ if __name__ == '__main__':
     p.add_argument('--manual', action='store_true', help='Display command center; select commands interactively in a terminal')
     for key in ('heads','key_dim','blocks','ff_dim','train_fraction','validation_fraction'):
         p.add_argument('--'+key.replace('_','-'), type=type(getattr(Config(),key)))
-    pre = argparse.ArgumentParser(add_help=False)
+    pre = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     pre.add_argument('--config', default='main')
+    pre.add_argument('--suite-configs', nargs='+')
     selected, _ = pre.parse_known_args()
     try:
-        profile, raw_yaml = load_config(selected.config)
+        profile, raw_yaml = load_config(selected.suite_configs[0] if selected.suite_configs else selected.config)
         p.set_defaults(**parser_defaults(profile))
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     args = p.parse_args()
+    if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):
+        p.error("Use either --config or --suite-configs, not both")
     args.rl_settings=None
     modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume),args.deep_trading_policy]
     if sum(modes)>1: p.error('Choose one RL operation')
@@ -241,7 +245,7 @@ if __name__ == '__main__':
                 args.rl_settings=read(folder/'live_state.json')['rl_settings']; args.live=True; args.live_resume=folder.name
         except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
 
-    if not args.suite and any((args.suite_features, args.suite_normalizations, args.suite_seeds, args.suite_losses, args.suite_calibrate)):
+    if not args.suite and any((args.suite_configs, args.suite_features, args.suite_normalizations, args.suite_seeds, args.suite_losses, args.suite_calibrate)):
         p.error("Suite options require --suite")
     if args.suite and any((args.update_data, args.live_ensemble, args.live_online, args.live_ensemble_online, args.online_resume, args.live_resume)):
         p.error("--suite is a separate operation")
@@ -438,13 +442,30 @@ if __name__ == '__main__':
     elif args.model_id and not (args.live or args.load or args.resume): p.error('--model-id requires load, resume, evaluation or live')
     if args.from_scratch or args.resume: args.train=True
     args.prepare = args.prepare or args.train
-    cfg = Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
+    def effective_config(args, profile):
+        return Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
+    cfg = effective_config(args, profile)
     if args.suite:
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment
         from framework.suite import run_suite, SuiteReport
+        profiles = None
+        if args.suite_configs:
+            profiles = []
+            canonical_source = latest_dataset(Config().data_path)
+            try:
+                for name in dict.fromkeys(args.suite_configs):
+                    selected_profile, _ = load_config(name)
+                    p.set_defaults(**parser_defaults(selected_profile))
+                    child_args = p.parse_args()
+                    child_args.config = name
+                    if child_args.data is None:
+                        child_args.data = canonical_source
+                    profiles.append((child_args, effective_config(child_args, selected_profile)))
+            except (OSError, ValueError) as exc:
+                p.error(str(exc))
         with SuiteReport(args.experiment_dir, args.exp_name) as run:
-            run_suite(args,cfg,run)
+            run_suite(args,cfg,run,profiles=profiles)
         sys.exit(0)
     from framework.registry import discover, read, manifest
     parent=None
