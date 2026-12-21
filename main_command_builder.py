@@ -39,6 +39,7 @@ ACTIONS = {
 
     'Experiment suite': '--suite', 'Multi-config suite': '--suite', 'Resume multi-config suite': '--suite-resume', 'Resume experiment suite': '--suite-resume', 'Reopen dashboard': '',
 
+    'Experiment sifting': '--sift',
     'Command center': '--manual', 'CLI help': '--help', 'Regression tests': '',
 
     'Command center preset': '',
@@ -97,6 +98,10 @@ def build_command(action, v):
     a=['python','main.py']+ACTIONS[action].split()
 
     def add(k, value): a.extend(['--'+k.replace('_','-'),str(value)])
+
+    if action=='Experiment sifting':
+        if v['experiment_dir'].strip(): add('experiment_dir',v['experiment_dir'].strip())
+        return shlex.join(a)
 
     if action in {'Command center','CLI help'}: return shlex.join(a)
 
@@ -532,6 +537,9 @@ class Builder:
 
             f('online_resume','Experiment ID, suffix or path'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional; sequential ID)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
 
+        elif a=='Experiment sifting':
+            f('experiment_dir','Experiment directory (optional)')
+
         elif a=='Reopen dashboard': f('dashboard','Evaluation experiment folder')
 
         elif a in {'Live ensemble','Online ensemble','Online individual'}:
@@ -662,6 +670,8 @@ class Builder:
             if a in ONLINE or a in {'RL online','RL ensemble'}: msg+=' Expert losses are inherited from saved models. Fresh learned fusion offers nine losses (MSE default); recovery retains the saved loss.'
             if a=='Live ensemble': msg+=' Fresh learned fusion offers nine losses interactively (MSE default).'
             if a=='Deep RL trading': msg+=' DQN loss is set in the selected Deep RL YAML profile (Huber, MSE or MAE).'
+
+            if a=='Experiment sifting': msg+=' Select 25%, 50% or 75% in the terminal; review and confirm permanent deletion.'
 
             if a=='Evaluate test': msg+=' Reserve test data for final assessment.'
 

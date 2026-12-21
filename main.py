@@ -210,6 +210,7 @@ if __name__ == '__main__':
     p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
     p.add_argument('--suite-resume', action='store_true')
+    p.add_argument('--sift', action='store_true', help='Rank offline experiments and interactively retain the top 25, 50 or 75 percent')
     p.add_argument('--suite-configs', nargs='+', help='Compare YAML profiles in one validation suite')
     p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
     p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'])
@@ -229,6 +230,18 @@ if __name__ == '__main__':
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     args = p.parse_args()
+    if args.sift:
+        # Sifting is an independent operation, not a training modifier.
+        sift_parser = argparse.ArgumentParser(prog='main.py --sift')
+        sift_parser.add_argument('--sift', action='store_true')
+        sift_parser.add_argument('--experiment-dir', type=Path, default=Path(__file__).resolve().parent / 'experiments')
+        sift_args = sift_parser.parse_args()
+        from test_utils.test_mae_analysis import main as sift_main
+        try:
+            sift_main(sift_args.experiment_dir.resolve())
+        except (KeyboardInterrupt, EOFError):
+            print('\nCancelled.')
+        sys.exit(0)
     if args.suite_resume and args.suite: p.error("Choose --suite or --suite-resume")
     args.suite = args.suite or args.suite_resume
     if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):

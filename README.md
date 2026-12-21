@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.3
+# BTC OHLCV Research Framework (with Unified Attention) - V9.4
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -14,6 +14,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
 - **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
+- **Automated experiment sifting** — global validation price MAE ranking against persistence, interactive top 25%, 50% or 75% retention and confirmed pruning of weaker offline runs.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
@@ -28,6 +29,7 @@ From raw market data to continuously adapting deep learning models — one integ
 
 | Capability | Offline | Online |
 |---|:---:|:---:|
+| Automated experiment sifting | ✓ | N/A |
 | Individual deep learning | ✓ | ✓ |
 | Deep ensemble learning | ✓ | ✓ |
 | RL-assisted individual forecasting | N/A | ✓ |
@@ -687,3 +689,10 @@ Native child crashes are marked interrupted when observed by the parent.
 Legacy suites without durable state, missing or invalid checkpoints, and children
 still marked running are rejected rather than guessed or silently restarted.
 Individual resume retains its existing checkpoint and optimizer semantics.
+
+
+### Automated experiment sifting (MAE analysis)
+
+Run `python main.py --sift` or independently run `python test_utils/test_mae_analysis.py`. The Command Builder operation **Experiment sifting** and Command Center expose the same workflow. An optional existing `--experiment-dir` selects another experiment root for the CLI. No model is trained or loaded.
+
+The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
