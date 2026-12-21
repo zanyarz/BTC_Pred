@@ -22,6 +22,24 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
 - **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
 
+## Learning capability matrix
+
+| Capability | Offline | Online |
+|---|:---:|:---:|
+| Individual deep learning | ✓ | ✓ |
+| Deep ensemble learning | ✓ | ✓ |
+| RL-assisted individual forecasting | N/A | ✓ |
+| RL-assisted ensemble forecasting | N/A | ✓ |
+| RL-controlled individual adaptation | N/A | ✓ |
+| RL-controlled ensemble adaptation | N/A | ✓ |
+| RL-based ensemble expert selection | N/A | ✓ |
+| Classical RL trading policy | ✓ | 🚧 Coming soon |
+| Deep RL trading policy (Double DQN) | ✓ | 🚧 Coming soon |
+
+**Legend:** ✓ Implemented · N/A Intentionally outside the current architectural scope · 🚧 Coming soon (planned, not yet implemented).
+
+Offline and online refer to historical-data and live-data workflows, respectively. Online RL-assisted forecasting can operate with either offline-trained or continuously adapting neural networks. Implementation status does not imply completed runtime validation. Planned trading modes are for simulation, not live order execution.
+
 ## Framework architecture and learning capabilities
 
 The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline workflows described in Section 5. Validation remains in progress.
