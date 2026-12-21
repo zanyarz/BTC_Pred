@@ -362,6 +362,21 @@ if __name__ == '__main__':
     if args.live:
         if any((args.evaluate,args.train,args.resume,args.from_scratch,args.update_data,args.prepare,args.plot,args.calibrate)): p.error("Live mode is separate")
         args.load=True
+    if args.live_adaptive and not args.model_id:
+        from framework.live_ensemble import discover_experts
+        try:
+            experts = discover_experts(args.experiment_dir)
+            if len(experts) > 1:
+                if not sys.stdin.isatty(): raise ValueError('Specify --model-id')
+                for i, expert in enumerate(experts, 1): print(i, expert.id)
+                index = int(input('Expert number [1]: ').strip() or '1')
+                if not 1 <= index <= len(experts): raise ValueError('Invalid expert number')
+                args.model_id = experts[index-1].id
+            else:
+                args.model_id = experts[0].id
+            del experts
+        except ValueError as exc: p.error(str(exc))
+        except (EOFError, KeyboardInterrupt): sys.exit(130)
     if args.live_limit<0: p.error("Invalid live limit")
     if args.plot and not args.evaluate: p.error("--plot requires --evaluate")
     if args.calibrate and args.evaluate != "validation": p.error("Calibration requires --evaluate validation")

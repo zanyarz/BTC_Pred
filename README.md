@@ -539,6 +539,7 @@ Use `python main.py --help` for the authoritative parser options. The examples a
 These opt-in modes preserve the original live modes and model files. No exchange orders are sent.
 
 ```bash
+python main.py --live-adaptive  # interactive expert selection
 python main.py --live-adaptive --model-id EXPERIMENT_ID
 python main.py --live-online-adaptive --model-id EXPERIMENT_ID
 python main.py --live-ensemble-adaptive --ensemble-method mean
