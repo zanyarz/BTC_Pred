@@ -50,7 +50,7 @@ class SuiteTests(unittest.TestCase):
                     (child / 'data_source.json').write_text(json.dumps({'sha256':'abc'}))
                 Path(cmd[-1]).write_text(str(root / 'expected'))
             with patch('framework.suite.subprocess.run', side_effect=fake):
-                self.assertEqual(invoke_child('main.py', [], root, 'abc', root), root / 'expected')
+                self.assertEqual(invoke_child('main.py', [], root, 'abc', root).resolve(), (root / 'expected').resolve())
 
     def test_reserved_suite_reports(self):
         from pathlib import Path
