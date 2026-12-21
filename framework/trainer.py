@@ -9,6 +9,12 @@ from framework.optimization import training_callbacks, callback_state, restore_c
 from framework.registry import read, digest
 
 
+def assert_finite_checkpoint(model):
+    for variable in [*model.weights, *model.optimizer.variables]:
+        if not np.isfinite(variable.numpy()).all():
+            raise FloatingPointError(f'Nonfinite checkpoint variable: {variable.name}')
+
+
 def train_model(parts, cfg, run, parent=None):
     if parent is None:
         cfg.validate_fresh_training()
@@ -36,6 +42,8 @@ def train_model(parts, cfg, run, parent=None):
         state_path = parent/'training_state.json'
         if state_path.exists():
             state = read(state_path)
+            if set(state['sha256']) != {'latest.keras', 'best.keras', 'training_history.csv'}:
+                raise ValueError('Incomplete checkpoint integrity metadata')
             for name, expected in state['sha256'].items():
                 if digest(parent/name) != expected:
                     raise ValueError(f'Resume checkpoint integrity mismatch: {name}')
@@ -51,6 +59,7 @@ def train_model(parts, cfg, run, parent=None):
             if old.get(key,default) != getattr(cfg,key):
                 raise ValueError(f'Resume requires matching {key}; use from-scratch to change training objective or optimizer settings')
         if state is not None:
+            assert_finite_checkpoint(model)
             if int(model.optimizer.iterations.numpy()) != state['optimizer_iterations'] or not np.isclose(float(model.optimizer.learning_rate.numpy()),state['learning_rate'],rtol=1e-6,atol=0):
                 raise ValueError('Restored optimizer state does not match checkpoint metadata')
     model.summary(print_fn=run.logger.info)
@@ -73,6 +82,7 @@ def train_model(parts, cfg, run, parent=None):
 
     class PriceMetric(keras.callbacks.Callback):
         def on_epoch_end(self, epoch, logs=None):
+            assert_finite_checkpoint(self.model)
             logs['val_price_mae'] = price_mae(self.model)
 
     offset = 0
@@ -90,6 +100,8 @@ def train_model(parts, cfg, run, parent=None):
             schedule_epochs = int(state['schedule_epochs'])
         source = parent/('model.keras' if legacy else 'best.keras')
         best_model = keras.models.load_model(source)
+        assert_finite_checkpoint(best_model)
+        price_mae(model)
         values = best_model.evaluate(va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
         inherited = {'val_'+k: float(v) for k,v in values.items()}
         inherited['val_price_mae'] = price_mae(best_model)

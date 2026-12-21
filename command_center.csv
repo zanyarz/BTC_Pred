@@ -16,7 +16,7 @@ number,description,command
 15,Interactive training.,python main.py --days 30 --train
 16,Quick fresh training.,python main.py --days 30 --from-scratch --epochs 3 --warmup-epochs 0
 17,Full training.,python main.py --days 365 --from-scratch --epochs 200
-18,Continue latest checkpoint for three additional epochs.,python main.py --resume --model-id EXPERIMENT_ID --epochs 3
+18,Continue latest valid checkpoint (completed, interrupted or failed) for three additional epochs.,python main.py --resume --model-id EXPERIMENT_ID --epochs 3
 19,Load only.,python main.py --days 30 --load
 20,Validation.,python main.py --days 30 --evaluate validation
 21,Evaluate the held-out test partition only after model selection is complete.,python main.py --days 30 --evaluate test

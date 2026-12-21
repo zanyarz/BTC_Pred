@@ -31,7 +31,11 @@ def discover(root, cfg, resume=False):
         try:
             config=read(folder/'config.json')
             status = read(folder/'status.json')['status']
-            if status != 'completed' and not (resume and status == 'interrupted' and (folder/'training_state.json').is_file()): continue
+            if status != 'completed' and not (resume and status in ('interrupted', 'failed') and (folder/'training_state.json').is_file()): continue
+            if status != 'completed':
+                hashes = read(folder/'training_state.json')['sha256']
+                if set(hashes) != {'latest.keras', 'best.keras', 'training_history.csv'}: continue
+                if any(digest(folder/k) != v for k,v in hashes.items()): continue
             if config['model'] != cfg.model: continue
             if config.get('loss','mse') != cfg.loss: continue
             if any(config[k]!=getattr(cfg,k) for k in KEYS): continue

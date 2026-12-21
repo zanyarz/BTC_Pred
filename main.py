@@ -490,7 +490,7 @@ if __name__ == '__main__':
     if args.train or args.load or len(sys.argv)==1:
         candidates=discover(args.experiment_dir,cfg,resume=args.resume)
         if args.load or args.resume:
-            if not candidates: p.error('No compatible completed model found')
+            if not candidates: p.error('No compatible resumable checkpoint found' if args.resume else 'No compatible completed model found')
             parent=next((c for c in candidates if c.name==args.model_id),None) if args.model_id else candidates[0]
             if parent is None: p.error("Requested compatible model not found")
         elif not args.from_scratch and sys.stdin.isatty():
@@ -543,6 +543,8 @@ if __name__ == '__main__':
             from framework.dataset import prepare_dataset
             from framework.evaluator import evaluate
             with Experiment(cfg, True, parent / "evaluations" / args.evaluate, exp_name=args.exp_name or args.evaluate) as run:
+                if args.suite_child_receipt:
+                    args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")
                 fingerprint=run.fingerprint()
                 if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
                     raise ValueError('Evaluation requires identical original dataset content')
@@ -578,6 +580,8 @@ if __name__ == '__main__':
     from framework.experiment import Experiment
     import numpy as np
     with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
+        if args.suite_child_receipt:
+            args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")
         fingerprint = run.fingerprint()
         if parent is not None:
             if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:

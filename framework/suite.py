@@ -21,6 +21,7 @@ class SuiteReport:
         self.path = Path(root) / SUITE_REPORT_DIR
         self.path.mkdir(parents=True, exist_ok=True)
         self.id = allocate_id(self.path, 'suite_' + (experiment_slug(name) or 'run'), report=True)
+        self.failures = 0
         self.logger = create_logger(self.file('experiment.log'), self.id)
 
     def file(self, name):
@@ -39,7 +40,7 @@ class SuiteReport:
 
     def __exit__(self, typ, value, tb):
         try:
-            self.save('status.json', {'status': 'completed' if typ is None else 'interrupted' if issubclass(typ, KeyboardInterrupt) else 'failed', 'finished_utc': utc(), 'error': str(value) if value else None})
+            self.save('status.json', {'status': ('completed_with_failures' if self.failures else 'completed') if typ is None else 'interrupted' if issubclass(typ, KeyboardInterrupt) else 'failed', 'finished_utc': utc(), 'error': str(value) if value else None})
         finally:
             close_logger(self.logger)
         return False
@@ -75,12 +76,29 @@ def compare(rows):
     return frame.sort_values('mae', kind='stable')
 
 
+class ChildFailed(RuntimeError):
+    def __init__(self, error, child=None):
+        super().__init__(str(error))
+        self.child = child
+
+
 def invoke_child(script, flags, expected_root, sha, receipt_root):
     """Use a private receipt per subprocess; unrelated runs cannot be selected."""
     with tempfile.TemporaryDirectory(prefix='child_', dir=receipt_root) as tmp:
         receipt = Path(tmp) / 'result.txt'
-        subprocess.run([sys.executable, str(script), *flags,
-                        '--suite-child-receipt', str(receipt.resolve())], check=True)
+        try:
+            subprocess.run([sys.executable, str(script), *flags,
+                            '--suite-child-receipt', str(receipt.resolve())], check=True)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode < 0 or exc.returncode == 130:
+                raise
+            child = Path(receipt.read_text(encoding='utf-8')).resolve() if receipt.exists() else None
+            if child is not None and child.parent != expected_root.resolve():
+                raise RuntimeError('Child experiment returned an unexpected location') from exc
+            error = str(exc)
+            if child is not None and (child / 'status.json').exists():
+                error = read(child / 'status.json').get('error') or error
+            raise ChildFailed(error, child) from exc
         child = Path(receipt.read_text(encoding='utf-8')).resolve()
         if child.parent != expected_root.resolve():
             raise RuntimeError('Child experiment returned an unexpected location')
@@ -126,6 +144,8 @@ def run_suite(args, cfg, run, profiles=None):
     })
 
     rows = []
+    failures = []
+    progress = []
     root = Path(args.experiment_dir).resolve()
     script = Path(__file__).resolve().parents[1] / 'main.py'
 
@@ -195,25 +215,45 @@ def run_suite(args, cfg, run, profiles=None):
         if args.suite_losses: suffix.append(loss)
         if suffix: label += '_' + '_'.join(suffix)
 
-        model = invoke(common + [
-            '--exp-name', label,
-            '--from-scratch',
-        ], root)
+        stage = 'training'
+        model = None
+        try:
+            model = invoke(common + [
+                '--exp-name', label,
+                '--from-scratch',
+            ], root)
 
-        ev = invoke(common + [
-            '--exp-name', label + '_validation',
-            '--evaluate', 'validation',
-            '--model-id', model.name,
-        ] + (
-            [
-                '--calibrate',
-                '--calibration-window',
-                str(args.calibration_window),
-                '--calibration-minimum',
-                str(args.calibration_minimum),
-            ]
-            if args.suite_calibrate else []
-        ), model / "evaluations" / "validation")
+            stage = "validation"
+            ev = invoke(common + [
+                '--exp-name', label + '_validation',
+                '--evaluate', 'validation',
+                '--model-id', model.name,
+            ] + (
+                [
+                    '--calibrate',
+                    '--calibration-window',
+                    str(args.calibration_window),
+                    '--calibration-minimum',
+                    str(args.calibration_minimum),
+                ]
+                if args.suite_calibrate else []
+            ), model / "evaluations" / "validation")
+
+        except ChildFailed as exc:
+            if digest(source) != sha:
+                raise RuntimeError('Dataset changed') from exc
+            failure = dict(exp_name=label, suite_id=run.id, config=args.config,
+                           features=f, normalization=n, seed=s, loss=loss,
+                           status='failed', stage=stage, error=str(exc),
+                           model_id=model.name if model else (exc.child.name if exc.child else None),
+                           failed_path=str(exc.child.relative_to(root)) if exc.child else None)
+            failures.append(failure)
+            progress.append(failure)
+            run.failures = len(failures)
+            run.logger.error('Suite case %s failed during %s: %s', label, stage, exc)
+            run.save('suite_failures.json', failures)
+            run.save('suite_progress.json', progress)
+            continue
 
         m = read(ev / 'evaluation.json')
         p = read(model / 'partitions.json')['validation']
@@ -252,10 +292,15 @@ def run_suite(args, cfg, run, profiles=None):
             )
 
         rows.append(row)
-        run.save('suite_progress.json', rows)
+        progress.append(dict(row, status='completed'))
+        run.save('suite_progress.json', progress)
 
     frame = compare(rows)
-    frame.to_csv(run.file('suite_results.csv'), index=False)
+    pd.DataFrame([dict(row, status='completed') for row in frame.to_dict('records')] + failures).to_csv(run.file('suite_results.csv'), index=False)
+    run.save('suite_failures.json', failures)
+    if frame.empty:
+        run.logger.warning('No successful validation cases; comparison plot omitted')
+        return
 
     import matplotlib
 
