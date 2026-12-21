@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V8.6
+# BTC OHLCV Research Framework (with Unified Attention) - V9.1
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, and adaptive online training. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
