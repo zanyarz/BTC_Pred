@@ -168,3 +168,6 @@ number,description,command
 167,Adaptive ensemble online,python main.py --live-ensemble-adaptive --ensemble-method mean
 168,Resume adaptive session by ID,python main.py --rl-resume EXPERIMENT_ID
 169,Swing policy historical simulation,python main.py --trading-policy --days 30 --rl-trade-minutes 60
+170,Deep RL trading with interactive input mode (Hybrid default) and independent DQN profile,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 15 --exp-name deep_rl_v1
+171,Deep RL smoke test with short training,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 5 --deep-rl-episodes 2
+172,Classical trading with 15 minute bars,python main.py --config run01 --trading-policy --rl-trade-minutes 15

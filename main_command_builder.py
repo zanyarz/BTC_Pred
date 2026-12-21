@@ -22,6 +22,8 @@ from framework.losses import LOSS_NAMES
 ROOT = Path(__file__).resolve().parent
 
 ACTIONS = {
+    'Deep RL trading': '--deep-trading-policy', 'Classical RL trading': '--trading-policy',
+    'RL live': '--live-adaptive', 'RL online': '--live-online-adaptive', 'RL ensemble': '--live-ensemble-adaptive', 'Recover RL': '--rl-resume',
 
     'Train one model': '--from-scratch', 'Interactive training': '--train',
 
@@ -60,6 +62,7 @@ ONLINE = {'Online individual','Online ensemble'}
 from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES as ONLINE_LR_CHOICES, validate as validate_online_lr
 
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
+DEFAULTS.update(rl_config='dqn01',rl_trade_minutes='60',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20')
 DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
 
@@ -108,6 +111,27 @@ def build_command(action, v):
 
         add('live_limit',integer('live_limit'))
 
+        return shlex.join(a)
+
+    if action in {'Deep RL trading','Classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
+        if action=='Recover RL':
+            a=['python','main.py']; add('rl_resume',required('rl_resume'))
+        else:
+            add('config',required('config'))
+            if action in {'Deep RL trading','Classical RL trading'}:
+                add('rl_trade_minutes',integer('rl_trade_minutes',1))
+                if action=='Deep RL trading':
+                    add('rl_config',required('rl_config'))
+                    for k in ('deep_rl_episodes','deep_rl_learning_rate'):
+                        if v[k].strip(): add(k,v[k].strip())
+                else: add('rl_episodes',integer('rl_episodes',1))
+            if action in {'Deep RL trading','RL ensemble'} and v['ensemble_models'].strip(): a.extend(['--ensemble-models',*shlex.split(v['ensemble_models'])])
+            if action in {'RL live','RL online','Deep RL trading'} and v['model_id'].strip(): add('model_id',v['model_id'].strip())
+            if action=='RL ensemble':
+                for k in ('ensemble_method','ensemble_strategy','online_scope'):
+                    if v[k]!='interactive': add(k,v[k])
+        for k in ('experiment_dir','exp_name'):
+            if v[k].strip(): add(k,v[k].strip())
         return shlex.join(a)
 
     if action=='Recover live session':
@@ -447,6 +471,19 @@ class Builder:
 
             r=ttk.Combobox(self.form,values=list(self.presets),state='readonly'); r.grid(row=0,column=0,columnspan=2,sticky='ew'); r.bind('<<ComboboxSelected>>',lambda e:self.vars['preset'].set(self.presets[r.get()])); f('preset','Editable command');
 
+        elif a in {'Deep RL trading','Classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
+            if a=='Recover RL': f('rl_resume','RL experiment ID')
+            else:
+                f('config','Forecasting profile')
+                if a in {'Deep RL trading','Classical RL trading'}:
+                    f('rl_trade_minutes','Trading interval (minutes)')
+                    if a=='Deep RL trading':
+                        f('rl_config','Deep RL profile'); f('deep_rl_episodes','Episodes override'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
+                    else: f('rl_episodes','Training episodes')
+                if a in {'RL live','RL online','Deep RL trading'}: f('model_id','Model ID (optional)')
+                if a=='RL ensemble':
+                    f('ensemble_models','Expert IDs (optional)'); f('ensemble_method','Method',('mean','learned','interactive')); f('ensemble_strategy','Strategy',('architectural','temporal','hybrid','interactive')); f('online_scope','Scope',('experts','fusion','both','interactive'))
+            f('exp_name','Experiment name'); f('experiment_dir','Experiment directory')
         elif a=='Recover online session':
 
             f('online_resume','Experiment ID, suffix or path'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')

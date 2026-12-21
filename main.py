@@ -125,6 +125,10 @@ if __name__ == '__main__':
     p.add_argument('--live-ensemble-adaptive', action='store_true')
     p.add_argument('--rl-resume')
     p.add_argument('--trading-policy', action='store_true')
+    p.add_argument('--deep-trading-policy', action='store_true')
+    p.add_argument('--rl-config', default='dqn01')
+    p.add_argument('--deep-rl-episodes', type=int)
+    p.add_argument('--deep-rl-learning-rate', type=float)
     p.add_argument('--rl-alpha', type=float, default=.1)
     p.add_argument('--rl-epsilon', type=float, default=.1)
     p.add_argument('--rl-cap', type=float, default=.002)
@@ -217,7 +221,7 @@ if __name__ == '__main__':
         p.error(str(exc))
     args = p.parse_args()
     args.rl_settings=None
-    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume)]
+    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume),args.deep_trading_policy]
     if sum(modes)>1: p.error('Choose one RL operation')
     if any(modes) and any((args.live,args.live_online,args.live_ensemble,args.live_ensemble_online,args.online_resume,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)): p.error('RL is a separate operation')
     if any(modes[:3]):
@@ -263,6 +267,41 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             print()
             sys.exit(0)
+    if args.deep_trading_policy:
+        from framework.deep_rl_models import load_rl_config
+        from framework.live_ensemble import discover_experts
+        from framework.deep_trading_policy import run_deep_trading
+        try:
+            cfg=load_rl_config(args.rl_config,{k:v for k,v in [('episodes',args.deep_rl_episodes),('learning_rate',args.deep_rl_learning_rate)] if v is not None})
+            from framework.deep_trading_policy import choose_input_mode
+            args.deep_input_mode=choose_input_mode() if sys.stdin.isatty() else 'hybrid'
+            if 'rl_trade_minutes' not in explicit:
+                from framework.deep_trading_policy import choose_trading_minutes
+                args.rl_trade_minutes=choose_trading_minutes() if sys.stdin.isatty() else 1
+            if args.rl_trade_minutes < 1: raise ValueError('Trading horizon must be positive')
+            if args.deep_input_mode=='market':
+                experts=[]
+                path=args.data or latest_dataset(Config().data_path)
+            else:
+                experts=discover_experts(args.experiment_dir)
+                ids=args.ensemble_models or ([args.model_id] if args.model_id else None)
+                if ids is None and len(experts)>1:
+                    if not sys.stdin.isatty(): raise ValueError('Specify --model-id or --ensemble-models')
+                    for i,e in enumerate(experts,1): print(i,e.id)
+                    choice=input('Expert numbers (space separated, Enter = all): ').strip()
+                    if choice:
+                        indices=[int(x) for x in choice.split()]
+                        if min(indices)<1 or max(indices)>len(experts): raise ValueError('Invalid expert number')
+                        ids=[experts[i-1].id for i in indices]
+                if ids:
+                    lookup={e.id:e for e in experts}
+                    if len(set(ids))!=len(ids) or any(i not in lookup for i in ids): raise ValueError('Invalid expert IDs')
+                    experts=[lookup[i] for i in ids]
+                path=Path(__import__('framework.registry',fromlist=['read']).read(Path(args.experiment_dir)/experts[0].id/'data_source.json')['path'])
+            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,exp_name=args.exp_name or 'deep_trading_policy') as run:
+                run.fingerprint(); run_deep_trading(args.experiment_dir,experts,run,args,cfg,path=path)
+        except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
+        sys.exit(0)
     if args.trading_policy:
         from framework.trading_policy import run_trading_policy
         path=args.data or latest_dataset(Config().data_path)

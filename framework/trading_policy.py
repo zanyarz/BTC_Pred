@@ -41,7 +41,7 @@ def run_trading_policy(frame,run,args):
     plot_trading(run.path, prices[split:], episode_rewards, histories, results, title, subtitle, timestamps=completed.index[split:])
     run.logger.info('Trading dashboard: %s', run.path/'trading_dashboard.png')
 
-def plot_trading(path, prices, episode_rewards, histories, results, title=None, subtitle=None, timestamps=None):
+def plot_trading(path, prices, episode_rewards, histories, results, title=None, subtitle=None, timestamps=None, timestamp_label="UTC bar opening time"):
     import matplotlib.pyplot as plt
     import numpy as np
     fig, axes = plt.subplots(3, 2, num=title or f'Offline RL Trading Policy Analytics - Exp. Name: {path.name}', figsize=(15,10), layout='constrained')
@@ -52,8 +52,8 @@ def plot_trading(path, prices, episode_rewards, histories, results, title=None, 
     for name,rows in histories.items():
         bars,equity,dd,_=zip(*rows); equity=np.asarray(equity)
         ax[1].plot(bars,equity,label=name); ax[2].plot(bars,100*(equity-1),label=name); ax[3].plot(bars,dd,label=name)
-    for i,title,ylabel in [(1,'Test equity','Equity (initial = 1)'),(2,'Cumulative return','Return (%)'),(3,'Drawdown','Drawdown (%)')]:
-        ax[i].set(title=title,xlabel='Test bar',ylabel=ylabel); ax[i].legend()
+    for i,panel_title,ylabel in [(1,'Test equity','Equity (initial = 1)'),(2,'Cumulative return','Return (%)'),(3,'Drawdown','Drawdown (%)')]:
+        ax[i].set(title=panel_title,xlabel='Test bar',ylabel=ylabel); ax[i].legend()
     ax[4].plot(range(len(prices)),prices,color='gray',label='BTC close')
     for action,label,marker,color in [(0,'Flat','o','gray'),(1,'Long','^','green'),(2,'Short','v','red')]:
         indices=[bar-1 for bar,_,_,a in histories['rl'] if a==action]
@@ -75,7 +75,7 @@ def plot_trading(path, prices, episode_rewards, histories, results, title=None, 
     for action,label,marker,color in [(1,'Long / Buy','^','green'),(2,'Short / Sell','v','red'),(0,'Flat / No position','o','gray')]:
         indices=np.asarray([bar-1 for bar,_,_,a in histories['rl'] if a==action],dtype=int)
         price_ax.scatter(x[indices],prices[indices],label=label,marker=marker,color=color,s=55,zorder=3)
-    price_ax.set(xlabel='UTC bar opening time' if timestamps is not None else 'Test bar',ylabel='BTC price (USD)',title='Historical test prices and agent target positions (decisions at bar close)')
+    price_ax.set(xlabel=timestamp_label if timestamps is not None else 'Test bar',ylabel='BTC price (USD)',title='Historical test prices and agent target positions (decisions at bar close)')
     price_ax.grid(alpha=.25); price_ax.legend()
     if timestamps is not None: main.autofmt_xdate()
     main.savefig(path/'trading_price.png',dpi=150)

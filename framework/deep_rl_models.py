@@ -1,0 +1,29 @@
+"""Independent Deep RL architecture registry and configuration."""
+from pathlib import Path
+import math
+import yaml
+
+DEFAULT = Path(__file__).resolve().parents[1]/'configs/deep_rl/dqn01.yaml'
+
+def load_rl_config(name='dqn01', overrides=None):
+    path=Path(name)
+    if not path.is_file(): path=DEFAULT.parent/(name+'.yaml')
+    cfg=yaml.safe_load(DEFAULT.read_text())
+    raw=yaml.safe_load(path.read_text())
+    if not isinstance(raw,dict) or set(raw)-set(cfg): raise ValueError('Unknown Deep RL configuration fields')
+    cfg.update(raw); cfg.update(overrides or {})
+    if cfg['model']!='dqn_dense' or cfg['optimizer'] not in ('adam','adamw') or cfg['loss'] not in ('huber','mse','mae'): raise ValueError('Unsupported Deep RL model, optimizer or loss')
+    for k in ('batch_size','replay_capacity','replay_warmup','target_update_interval','train_interval','episodes','epsilon_decay_steps'):
+        if type(cfg[k]) is not int or cfg[k]<1: raise ValueError(f'Invalid {k}')
+    if not isinstance(cfg['hidden_dims'],list) or not cfg['hidden_dims'] or any(type(x) is not int or x<1 for x in cfg['hidden_dims']): raise ValueError('Invalid hidden_dims')
+    if not all(math.isfinite(cfg[k]) for k in ('gamma','epsilon_start','epsilon_end','learning_rate','weight_decay','clipnorm')) or not 0<=cfg['gamma']<=1 or not 0<=cfg['epsilon_end']<=cfg['epsilon_start']<=1 or cfg['learning_rate']<=0 or min(cfg['weight_decay'],cfg['clipnorm'])<0: raise ValueError('Invalid Deep RL numeric settings')
+    if not cfg['batch_size']<=cfg['replay_warmup']<=cfg['replay_capacity']: raise ValueError('Invalid replay sizes')
+    return cfg
+
+def build_model(width,cfg):
+    from tensorflow import keras
+    model=keras.Sequential([keras.layers.Input((width,)),*[keras.layers.Dense(n,activation=cfg['activation']) for n in cfg['hidden_dims']],keras.layers.Dense(3)])
+    kw=dict(learning_rate=cfg['learning_rate'],clipnorm=cfg['clipnorm'] or None)
+    opt=keras.optimizers.AdamW(weight_decay=cfg['weight_decay'],**kw) if cfg['optimizer']=='adamw' else keras.optimizers.Adam(**kw)
+    model.compile(optimizer=opt,loss=cfg['loss'])
+    return model

@@ -49,7 +49,7 @@ def predict_batches(model, x, batch_size=256):
     ], axis=0)
 
 
-def offline_rows(root, experts, horizon, run):
+def heldout_rows(root, experts, horizon):
     joined = None
     sources = []
     cache = {}
@@ -93,6 +93,11 @@ def offline_rows(root, experts, horizon, run):
         sources.append(dict(id=e.id,sha256=source['sha256'],partition='test'))
     if joined is None or joined.empty:
         raise ValueError('No common held-out expert predictions')
+    return joined, sources
+
+
+def offline_rows(root, experts, horizon, run):
+    joined, sources = heldout_rows(root, experts, horizon)
     result = split_rows(joined,horizon)
     run.save('fusion_data.json',dict(source='offline_reserved_base_test',experts=sources,horizon=horizon,common_rows=len(joined),first_issue=int(joined.index.min()),last_issue=int(joined.index.max()),warning='Base test is repurposed for stacking; not an independent final test.'))
     joined.to_csv(run.path/'fusion_observations.csv',index_label='issue_utc')

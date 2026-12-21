@@ -1,0 +1,19 @@
+import unittest
+import numpy as np
+import pandas as pd
+from framework.deep_rl_models import load_rl_config
+from framework.deep_trading_policy import decision_rows
+from main_command_builder import build_command,DEFAULTS
+
+class DeepRLTests(unittest.TestCase):
+    def test_config(self):
+        self.assertEqual(load_rl_config()['model'],'dqn_dense')
+        with self.assertRaises(ValueError): load_rl_config(overrides={'batch_size':0})
+    def test_decisions(self):
+        frame=pd.DataFrame({'current':np.ones(100)},index=np.arange(100)*60)
+        rows,cut=decision_rows(frame,5)
+        self.assertEqual((len(rows),cut),(20,16))
+        with self.assertRaises(ValueError): decision_rows(frame.drop(300),5)
+    def test_builder(self):
+        cmd=build_command('Deep RL trading',DEFAULTS)
+        self.assertIn('--deep-trading-policy',cmd); self.assertIn('--rl-config dqn01',cmd)
