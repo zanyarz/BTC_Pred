@@ -289,7 +289,9 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         import matplotlib.pyplot as plt
         exp_name = getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')
         short_id = getattr(run, 'id', '').rsplit('_', 1)[-1]
-        title = f"Online {method.title()} | {mode.title()} | Scope: {scope.title()} | Exp. Name: {exp_name}"
+        prefix = 'Live RL' if rl_settings else 'Live'
+        kind = 'Online Price Forecast' if method == 'individual' else 'Online Ensemble Price Forecast'
+        title = f"{prefix} {kind} | {method.title()} | {mode.title()} | Scope: {scope.title()} | Exp. Name: {exp_name}"
         if short_id and exp_name != getattr(run, 'id', None):
             title += f" [{short_id}]"
         plt.ion(); fig,ax=plt.subplots(num=title,figsize=(12,5)); fig.show()

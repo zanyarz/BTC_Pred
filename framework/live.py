@@ -406,7 +406,7 @@ def draw(fig,axes,scored,row,total,sums,pending,frame=None,pending_rows=None):
                 ax[7].plot([int(i) for i in values],[np.nan if v is None else v for v in values.values()],label=k)
             if len(f)>=3: ax[7].legend(fontsize=7)
             ax[7].axvline(0,color='gray',linestyle='--')
-    fig.suptitle('BTC/USD — Live forecasts (UTC)'); fig.canvas.draw_idle()
+    fig.suptitle(fig.get_label() or 'BTC/USD — Live forecasts (UTC)'); fig.canvas.draw_idle()
 
 
 def fetch_developing(session):
@@ -451,9 +451,11 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
     if plot:
         import matplotlib.pyplot as plt
         plt.ion()
+        exp_name = getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')
+        mode_title = 'Live RL Price Forecast' if policy is not None else 'Live Price Forecast'
         if analytics:
-            fig,axes=plt.subplots(4,2,figsize=(14,10)); fig.subplots_adjust(hspace=.65,wspace=.32); fig.show()
-        price_fig,price_ax=plt.subplots(num=f"Live price forecast - Exp. Name: {getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')}",figsize=(12,5)); price_fig.show()
+            fig,axes=plt.subplots(num=f"{mode_title} Analytics - Exp. Name: {exp_name}",figsize=(14,10),nrows=4,ncols=2); fig.subplots_adjust(hspace=.65,wspace=.32); fig.show()
+        price_fig,price_ax=plt.subplots(num=f"{mode_title} - Exp. Name: {exp_name}",figsize=(12,5)); price_fig.show()
     session=requests.Session(); checkpoint()
     try:
         while True:
