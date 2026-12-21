@@ -22,6 +22,30 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
 - **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
 
+## Framework architecture and learning capabilities
+
+The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline workflows described in Section 5. Validation remains in progress.
+
+### Figure 1 — Modular adaptive deep-learning framework
+
+![Modular adaptive deep-learning framework](figures/Modular%20Adaptive%20BTC%20Forecasting%20Framework-1.png)
+
+### Figure 2 — Multi-level adaptation and forecasting
+
+![Multi-level adaptation and forecasting](figures/Neon%20BTC%20Forecasting%20Framework-2.png)
+
+### Figure 3 — Modular time-series learning lifecycle
+
+![Modular time-series learning lifecycle](figures/Neon%20Time-Series%20Learning%20Framework%20Diagram-3.png)
+
+### Figure 4 — Potential reuse across time-series domains
+
+![Potential reuse across time-series domains](figures/Adaptive%20Learning%20Framework%20Infographic-4.png)
+
+### Figure 5 — Stabilization and validation roadmap
+
+![Stabilization and validation roadmap](figures/Adaptive%20Forecasting%20Framework%20Roadmap-5.png)
+
 ## Reinforcement learning quick start
 
 See [Section 5 — Reinforcement learning](#5-reinforcement-learning) for complete usage, configuration, recovery and limitations.
