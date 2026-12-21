@@ -15,9 +15,18 @@ def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
+def creation_key(folder):
+    try:
+        config = read(folder / 'config.json')
+        stamp = config.get('created_utc') or read(folder / 'status.json').get('started_utc', '')
+        return (stamp, folder.name)
+    except (OSError, ValueError, TypeError):
+        return ('', folder.name)
+
+
 def discover(root, cfg, resume=False):
     found=[]
-    for folder in sorted({p.parent for p in Path(root).glob('*/model.keras')} | ({p.parent for p in Path(root).glob('*/training_state.json')} if resume else set()), reverse=True):
+    for folder in sorted({p.parent for p in Path(root).glob('*/model.keras')} | ({p.parent for p in Path(root).glob('*/training_state.json')} if resume else set()), key=creation_key, reverse=True):
         if folder.name == SUITE_REPORT_DIR: continue
         try:
             config=read(folder/'config.json')

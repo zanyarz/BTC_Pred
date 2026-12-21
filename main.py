@@ -160,7 +160,7 @@ if __name__ == '__main__':
     p.add_argument('--model', default=Config().model, help='Architecture name registered in framework/model.py')
     p.add_argument('--activation', choices=ACTIVATIONS, default=Config().activation, help='Dense activation (swish = SiLU)')
     p.add_argument('--activation-res', choices=ACTIVATIONS, default=Config().activation_res, help='Residual branch activation')
-    p.add_argument('--exp-name', help='Optional custom experiment label; unique timestamp and ID retained')
+    p.add_argument('--exp-name', help='Optional experiment name; sequential ID assigned automatically')
     p.add_argument('--suite-child-receipt', type=Path, help=argparse.SUPPRESS)
     p.add_argument('--experiment-dir', type=Path, default=Path(__file__).resolve().parent / 'experiments')
     p.add_argument('--train', action='store_true')
@@ -336,7 +336,7 @@ if __name__ == '__main__':
                 explicit_horizon=args.online_resume or 'horizon' in explicit
                 h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
                 args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
-                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or 'ensemble_online') as run:
+                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
                     run_live_ensemble_online(experts,h,run,args,method,strategy)
             else:
                 if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
@@ -349,7 +349,7 @@ if __name__ == '__main__':
                     if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
                     experts=[experts[i-1]]
                 args.online_scope=choose_scope('individual',args.online_scope)
-                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or 'live_online') as run:
+                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
                     run_live_online(experts[0],run,args)
         except ValueError as exc: p.error(str(exc))
         except (EOFError,KeyboardInterrupt): sys.exit(130)
@@ -385,7 +385,7 @@ if __name__ == '__main__':
             experts=discover_experts(args.experiment_dir)
             explicit_horizon=any(a=="--horizon" or a.startswith("--horizon=") for a in sys.argv[1:])
             horizon,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
-            with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,exp_name=args.exp_name or "ensemble_live") as run:
+            with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,exp_name=args.exp_name or "ensemble") as run:
                 run_live_ensemble(experts,replace(profile,horizon=horizon),run,args.calibration_window,args.calibration_minimum,method,args.experiment_dir,plot=not args.no_live_plot,limit=args.live_limit,strategy=strategy)
         except ValueError as exc: p.error(str(exc))
         except (EOFError, KeyboardInterrupt): sys.exit(130)
@@ -433,7 +433,7 @@ if __name__ == '__main__':
         if args.buffer_minutes < 0: p.error('Buffer must be nonnegative')
         from framework.experiment import Experiment
         from framework.data_updater import update_dataset
-        with Experiment(replace(profile,data_path=args.data),False,args.experiment_dir, exp_name=args.exp_name) as run:
+        with Experiment(replace(profile,data_path=args.data),False,args.experiment_dir, exp_name=args.exp_name or "update") as run:
             update_dataset(args.data,run,args.buffer_minutes)
         sys.exit(0)
     if args.evaluate:
@@ -531,7 +531,7 @@ if __name__ == '__main__':
             identity=dict(model_id=parent.name, model_sha256=digest(parent/"model.keras"), preprocessing_sha256=digest(parent/"preprocessing.json"), scaling_sha256=digest(parent/"target_scaling.json"), horizon=cfg.horizon, window=args.calibration_window, minimum=args.calibration_minimum)
             if recovery and recovery["identity"] != identity: p.error("Recovery identity mismatch")
             try:
-                with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name) as run:
+                with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name or ("adaptive" if args.rl_settings else "live")) as run:
                     run.save('parent_model.json',{'experiment':str(parent.resolve())})
                     run.save('preprocessing.json',meta); run.save('target_scaling.json',scaling)
                     run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume,rl_settings=args.rl_settings)
@@ -542,7 +542,7 @@ if __name__ == '__main__':
             from framework.experiment import Experiment
             from framework.dataset import prepare_dataset
             from framework.evaluator import evaluate
-            with Experiment(cfg, True, parent / "evaluations" / args.evaluate, exp_name=args.exp_name) as run:
+            with Experiment(cfg, True, parent / "evaluations" / args.evaluate, exp_name=args.exp_name or args.evaluate) as run:
                 fingerprint=run.fingerprint()
                 if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
                     raise ValueError('Evaluation requires identical original dataset content')
@@ -577,7 +577,7 @@ if __name__ == '__main__':
     args.prepare=args.prepare or args.train
     from framework.experiment import Experiment
     import numpy as np
-    with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name) as run:
+    with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
         fingerprint = run.fingerprint()
         if parent is not None:
             if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:

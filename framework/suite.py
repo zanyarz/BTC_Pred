@@ -3,8 +3,7 @@
 
 import itertools
 import json
-import uuid
-from framework.experiment import experiment_slug, utc
+from framework.experiment import experiment_slug, utc, allocate_id
 from framework.logger import create_logger, close_logger
 import subprocess
 import sys
@@ -21,7 +20,7 @@ class SuiteReport:
     def __init__(self, root, name=None):
         self.path = Path(root) / SUITE_REPORT_DIR
         self.path.mkdir(parents=True, exist_ok=True)
-        self.id = 'suite_' + (experiment_slug(name) or 'run') + '_' + uuid.uuid4().hex
+        self.id = allocate_id(self.path, 'suite_' + (experiment_slug(name) or 'run'), report=True)
         self.logger = create_logger(self.file('experiment.log'), self.id)
 
     def file(self, name):
@@ -188,29 +187,13 @@ def run_suite(args, cfg, run, profiles=None):
             f, n, s, loss,
         )
 
-        label = (
-            getattr(args, 'exp_name', None)
-            or getattr(args, 'config', 'main')
-        ).strip()
-
-        if multi and args.exp_name:
-            label += '_' + args.config
+        label = args.config
         suffix = []
-
-        if args.suite_features:
-            suffix.append(f'features_{f}')
-
-        if args.suite_normalizations:
-            suffix.append(f'norm_{n}')
-
-        if args.suite_seeds:
-            suffix.append(f'seed_{s}')
-
-        if args.suite_losses:
-            suffix.append(f'loss_{loss}')
-
-        if suffix:
-            label += '_' + '_'.join(suffix)
+        if args.suite_features: suffix.append(f)
+        if args.suite_normalizations: suffix.append(n)
+        if args.suite_seeds: suffix.append(f's{s}')
+        if args.suite_losses: suffix.append(loss)
+        if suffix: label += '_' + '_'.join(suffix)
 
         model = invoke(common + [
             '--exp-name', label,
@@ -236,7 +219,7 @@ def run_suite(args, cfg, run, profiles=None):
         p = read(model / 'partitions.json')['validation']
 
         row = {
-            'exp_name': label,
+            'exp_name': label, 'suite_id': run.id,
             'config': args.config,
             'features': f,
             'normalization': n,

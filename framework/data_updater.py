@@ -63,7 +63,16 @@ def update_dataset(source, run, buffer_minutes=10, fetcher=fetch, now=None):
             raise RuntimeError('Source changed during update')
         with open(tmp,'a',newline='') as out:
             new.to_csv(out,index=False,header=False); out.flush(); os.fsync(out.fileno())
-        os.replace(tmp,dest)
+        # Experiment IDs are local to their experiment root. Publish without overwrite.
+        base = dest
+        number = 1
+        while True:
+            try:
+                os.link(tmp, dest)
+                break
+            except FileExistsError:
+                number += 1
+                dest = base.with_name(f'{base.stem}_{number:03d}{base.suffix}')
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
     report.update(added=len(new),snapshot=str(dest),last_timestamp_after=cutoff)

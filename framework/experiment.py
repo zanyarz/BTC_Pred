@@ -8,7 +8,6 @@ import re
 import unicodedata
 import sys
 import time
-import uuid
 import numpy as np
 import pandas as pd
 from framework.logger import create_logger, close_logger
@@ -21,25 +20,57 @@ def experiment_slug(name):
     slug = re.sub(r'[^A-Za-z0-9_-]+', '_', unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()).strip('_-')[:64].rstrip('_-')
     return slug or 'experiment'
 
+def allocate_id(root, stem, *, continuation=False, report=False):
+    """Reserve a name atomically; never overwrite an existing experiment."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    prefix = stem + ('_r' if continuation else '_')
+    pattern = re.compile(re.escape(prefix) + r'(\d+)(?:_.*)?' if report else re.escape(prefix) + r'(\d+)')
+    numbers = []
+    for entry in root.iterdir():
+        match = pattern.fullmatch(entry.name)
+        if match: numbers.append(int(match[1]))
+    number = max(numbers, default=0) + 1
+    while True:
+        name = prefix + str(number).zfill(2 if continuation else 3)
+        try:
+            if report:
+                with (root / (name + '_reservation')).open('x'): pass
+            else:
+                (root / name).mkdir()
+            return name
+        except FileExistsError:
+            number += 1
+
+
 class Experiment:
     profile_name = None
     profile_yaml = None
-    def __init__(self, cfg, prepare, root, train=False, exp_name=None, resume_id=None):
+    def __init__(self, cfg, prepare, root, train=False, exp_name=None, resume_id=None, parent_id=None):
         self.cfg = cfg
         self.prepare = prepare
         self.train = train
-        stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')
-        self.id = f'{stamp}_{cfg.feature_set}_{cfg.normalization}_{uuid.uuid4().hex[:8]}'
         self.exp_name = exp_name.strip() if exp_name else None
-        slug = experiment_slug(self.exp_name)
-        if slug:
-            self.id = f'{stamp}_{slug}_{cfg.feature_set}_{cfg.normalization}_{uuid.uuid4().hex[:8]}'
+        self.resume_id = resume_id
+        self.parent_id = parent_id
+        self.lineage_id = None
         if resume_id is not None:
             self.id = resume_id
-        self.resume_id = resume_id
+        elif parent_id is not None:
+            parent = Path(root) / parent_id
+            saved = json.loads((parent / 'config.json').read_text())
+            self.lineage_id = saved.get('lineage_id') or parent_id
+            # Legacy roots keep their identity in metadata, not in the new name.
+            if re.match(r'^\d{8}T\d{6}_', self.lineage_id):
+                label = experiment_slug(saved.get('exp_name') or saved.get('config_profile')) or 'train'
+                self.lineage_id = label + '_legacy_' + hashlib.sha256(self.lineage_id.encode()).hexdigest()[:8]
+            self.id = allocate_id(root, self.lineage_id, continuation=True)
+        else:
+            slug = experiment_slug(self.exp_name) or (experiment_slug(self.profile_name) if train else '') or ('train' if train else 'prepare' if prepare else 'inspect')
+            self.id = allocate_id(root, slug)
+            self.lineage_id = self.id
         self.path = Path(root) / self.id
-        if resume_id is None: self.path.mkdir(parents=True, exist_ok=False)
-        elif not self.path.is_dir(): raise ValueError("Missing recovery directory")
+        if not self.path.is_dir(): raise ValueError("Missing recovery directory")
         self.logger = create_logger(self.path / 'experiment.log', self.id)
         self.started = utc()
         self.clock = time.monotonic()
@@ -53,7 +84,7 @@ class Experiment:
         if self.resume_id is not None:
             self.logger.info('Resuming experiment %s', self.path)
             return self
-        self.save('config.json', {'framework_version':'8.6','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, **asdict(self.cfg)})
+        self.save('config.json', {'framework_version':'8.6','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, 'lineage_id':self.lineage_id, 'parent_id':self.parent_id, 'created_utc':self.started, **asdict(self.cfg)})
         if self.profile_yaml is not None:
             (self.path / 'config_source.yaml').write_text(self.profile_yaml, encoding='utf-8')
         self.save('environment.json', {'python':sys.version,'platform':platform.platform(),'numpy':np.__version__,'pandas':pd.__version__})

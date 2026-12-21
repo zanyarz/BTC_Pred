@@ -525,10 +525,10 @@ class Builder:
                         if k!='online_lr_scheduler': f(k,k.replace('_',' '))
                 if a=='RL ensemble':
                     f('ensemble_horizon','Target horizon (optional)'); f('ensemble_models','Expert IDs (optional)'); f('ensemble_method','Method',('mean','learned','interactive')); f('ensemble_strategy','Strategy',('architectural','temporal','hybrid','interactive')); f('online_scope','Scope',('experts','fusion','both','interactive'))
-            f('exp_name','Experiment name'); f('experiment_dir','Experiment directory')
+            f('exp_name','Experiment name (sequential ID)'); f('experiment_dir','Experiment directory')
         elif a=='Recover online session':
 
-            f('online_resume','Experiment ID, suffix or path'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
+            f('online_resume','Experiment ID, suffix or path'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional; sequential ID)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
 
         elif a=='Reopen dashboard': f('dashboard','Evaluation experiment folder')
 
@@ -563,13 +563,13 @@ class Builder:
 
             f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
 
-            f('exp_name','Experiment name (optional)'); f('experiment_dir','Experiment directory (optional)')
+            f('exp_name','Experiment name (optional; sequential ID)'); f('experiment_dir','Experiment directory (optional)')
 
         elif a=='Multi-config suite':
             f('suite_configs','YAML profiles (space-separated)')
             f('suite_features','Suite features (blank = inherit)'); f('suite_normalizations','Suite norms (blank = inherit)'); f('suite_seeds','Suite seeds (blank = inherit)'); f('suite_losses','Suite losses (blank = inherit)'); f('suite_calibrate','Include calibration')
             f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
-            f('exp_name','Experiment name (optional)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
+            f('exp_name','Experiment name (optional; sequential ID)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
         elif a not in {'CLI help','Command center','Regression tests'}:
 
             if a!='Update data': f('days','Historical days (0 = all)',('7','30','60','90','180','365','0'))
@@ -626,7 +626,7 @@ class Builder:
 
             if a=='Update data': f('buffer_minutes','Update buffer (minutes)')
 
-            f('exp_name','Experiment name (optional)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
+            f('exp_name','Experiment name (optional; sequential ID)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
 
         self.canvas.yview_moveto(0); self.refresh()
 
