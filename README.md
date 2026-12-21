@@ -423,13 +423,13 @@ python main.py --online-resume ONLINE_ID
 
 The framework restores saved mode, experts, fusion where applicable, optimizer state, objectives, training cursors and committed generation. Recovery creates a new experiment segment. The latest two committed snapshots are retained in `online_snapshots/`; `online_latest.json` identifies the current checkpoint. Do not recover the same checkpoint concurrently.
 
-**Static individual live session:** the current CLI requires `--live` together with `--live-resume`.
+**Static live session (individual or ensemble):** mode is detected from the checkpoint.
 
 ```bash
-python main.py --live --live-resume LIVE_ID
+python main.py --live-resume LIVE_ID
 ```
 
-This restores the saved model identity and calibration settings in a new segment. Use the same display provider when prompted. Static ensemble recovery is not documented as supported by this implementation.
+This restores the saved model identity and calibration settings in a new segment. Use the same display provider when prompted. Ensemble recovery instead continues in the original directory, restoring expert identities, saved fusion, pending forecasts, metrics and display settings. Stop the original process before recovery.
 
 ## 5. Framework interfaces
 
@@ -524,7 +524,7 @@ Additional operation flags:
 | `--calibrate`, `--plot` | Validation calibration and offline evaluation dashboard |
 | `--calibration-window`, `--calibration-minimum` | Defaults 60 and 12; minimum between 2 and window |
 | `--suite`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
-| `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual recovery |
+| `--live`, `--live-ensemble`, `--live-resume` | Static inference and individual/ensemble recovery |
 | `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
 | `--online-lr-scheduler`, `--online-lr-cycle`, `--online-lr-window`, `--online-lr-patience`, `--online-lr-factor`, `--online-lr-threshold`, `--online-min-lr-ratio`, `--online-max-lr-ratio` | Online LR scheduling controls |
 | `--live-online`, `--live-ensemble-online`, `--online-resume` | Adaptive inference and recovery |

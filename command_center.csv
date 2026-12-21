@@ -32,7 +32,7 @@ number,description,command
 31,Run headless live forecasting and stop after issuing three forecasts (not necessarily matured).,python main.py --days 30 --live --no-live-plot --live-limit 3
 32,Custom live calibration.,python main.py --days 30 --live --calibration-window 120 --calibration-minimum 20
 33,Reopen a saved offline evaluation dashboard without rerunning inference; replace MODEL_ID and EVALUATION_ID with the saved folder names.,python -m framework.dashboard experiments/MODEL_ID/evaluations/validation/EVALUATION_ID
-34,Recover a previous live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --days 30 --live --live-resume EXPERIMENT_ID
+34,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-resume EXPERIMENT_ID
 35,Quick suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0
 36,Calibrated suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-calibrate
 37,Multiple seeds.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-seeds 42 43 44
@@ -57,7 +57,7 @@ number,description,command
 56,Train without shuffling training samples.,python main.py --days 30 --from-scratch --no-shuffle
 57,Train with training sample shuffling enabled.,python main.py --days 30 --from-scratch --shuffle
 58,Save experiments in an alternative directory; use the same directory for subsequent model lookup.,python main.py --days 30 --from-scratch --experiment-dir experiments_custom
-59,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --days 30 --live --live-resume EXPERIMENT_ID --no-live-plot
+59,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-resume EXPERIMENT_ID --no-live-plot
 60,Compare selected feature sets in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-features basic extended
 61,Compare selected normalization methods in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-normalizations none standard robust
 62,Check installed Python package compatibility.,python -m pip check

@@ -9,7 +9,7 @@ import pandas as pd
 import requests
 import time
 from framework.live import (make_features, reconstruct, append, snapshot, diagnostics,
-    ask_analytics, ask_price_api, load_price_apis, fetch_chart_price, fetch_developing,
+    restore, ask_analytics, ask_price_api, load_price_apis, fetch_chart_price, fetch_developing,
     forecast_chart, draw)
 from framework.registry import read, digest, SUITE_REPORT_DIR
 
@@ -68,6 +68,15 @@ def fit_fusion(root,experts,horizon,run):
     run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
     model.save(run.path/'fusion.keras'); run.save('fusion_scaling.json',dict(center=center.tolist(),scale=scale.tolist(),target_center=yc,target_scale=ys))
     return lambda prices,current: float(current*(1+float(model.predict(((fusion_inputs(prices,current)-center)/scale)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+
+
+def load_fusion(folder):
+    from tensorflow import keras
+    model=keras.models.load_model(folder/'fusion.keras',compile=False)
+    scale=read(folder/'fusion_scaling.json')
+    center=np.asarray(scale['center']); width=np.asarray(scale['scale'])
+    yc=scale['target_center']; ys=scale['target_scale']
+    return lambda prices,current: float(current*(1+float(model.predict(((fusion_inputs(prices,current)-center)/width)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
 
 
 class EnsembleEngine:
@@ -169,16 +178,26 @@ def choose_settings(experts,horizon,method,default_horizon,strategy=None,model_i
     return horizon,method,strategy,sorted(group,key=lambda e:e.id)
 
 
-def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=True,limit=0,strategy="architectural"):
+def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=True,limit=0,strategy="architectural", recovery=None, saved_config=None):
     """Experimental rolling forecasts from developing OHLCV, causal dollar bias correction."""
     identity=dict(experts=[e.identity for e in experts],horizon=cfg.horizon,method=method,strategy=strategy)
-    run.save("ensemble_models.json",identity)
-    fusion=fit_fusion(root,experts,cfg.horizon,run) if method=="learned" else None
+    if recovery is not None and recovery["identity"] != identity: raise ValueError("Ensemble identity mismatch")
+    if recovery is None: run.save("ensemble_models.json",identity)
+    fusion=(load_fusion(run.path) if recovery is not None else fit_fusion(root,experts,cfg.horizon,run)) if method=="learned" else None
     engine=EnsembleEngine(experts,cfg.horizon,method,window,minimum,fusion)
     scored=deque(maxlen=300); observations=deque(maxlen=300); count=total=expired=0; sums=np.zeros(4)
+    if recovery is not None:
+        scored,count,total,sums=restore(engine,recovery,identity)
+        engine.native_pending=recovery["native_pending"]; engine.native_stats=recovery["native_stats"]
+        observations.extend(recovery["observations"]); expired=recovery["expired"]
+        poll=saved_config["poll"]
+        analytics=plot and saved_config["analytics"]
+        provider,provider_url,provider_path=next((p for p in load_price_apis() if p[0]==recovery["chart_provider"]), (None,None,None))
+        if provider is None: raise ValueError("Saved chart provider unavailable")
+    else:
+        analytics=ask_analytics(plot)
+        provider,provider_url,provider_path=ask_price_api(load_price_apis(),plot)
     initial=count
-    analytics=ask_analytics(plot)
-    provider,provider_url,provider_path=ask_price_api(load_price_apis(),plot)
     run.logger.info('Actual chart price provider: %s', provider)
     fig = axes = None
     run.save('live_config.json',dict(source='Bitstamp BTC/USD developing OHLCV',live_mode='ensemble_rolling_v1',chart_source=provider,chart_price_path=provider_path,poll=poll,horizon_seconds=60*cfg.horizon,calibration="rolling_dollar_bias",calibration_window=window,calibration_minimum=minimum,training_mismatch=True,plot=plot,analytics=analytics))

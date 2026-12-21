@@ -33,7 +33,7 @@ ACTIONS = {
 
     'Recover online session': '', 'Online individual': '--live-online', 'Online ensemble': '--live-ensemble-online',
 
-    'Live ensemble': '--live-ensemble', 'Live forecasting': '--live', 'Recover live session': '--live',
+    'Live ensemble': '--live-ensemble', 'Live forecasting': '--live', 'Recover live session': '',
 
     'Experiment suite': '--suite', 'Reopen dashboard': '',
 
@@ -108,6 +108,13 @@ def build_command(action, v):
 
         add('live_limit',integer('live_limit'))
 
+        return shlex.join(a)
+
+    if action=='Recover live session':
+        add('live_resume',required('live_resume'))
+        if v['experiment_dir'].strip(): add('experiment_dir',v['experiment_dir'].strip())
+        if v['no_live_plot']: a.append('--no-live-plot')
+        add('live_limit',integer('live_limit'))
         return shlex.join(a)
 
     if action in EVAL | LIVE | {'Load model','Resume training'} and (v['model_id'].strip() or action=='Recover live session'):

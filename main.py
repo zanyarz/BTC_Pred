@@ -197,7 +197,7 @@ if __name__ == '__main__':
     p.add_argument("--ensemble-models", nargs="+", help="Exact expert experiment IDs")
     p.add_argument("--no-live-plot", action="store_true")
     p.add_argument("--live-limit", type=int, default=0)
-    p.add_argument("--live-resume", help="Resume from a previous live experiment ID in a new segment")
+    p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
     p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
     p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'])
@@ -314,6 +314,25 @@ if __name__ == '__main__':
     from framework.online_scheduler import DEFAULTS as online_lr_defaults
     if explicit.intersection(online_lr_defaults): p.error('Online LR options require online mode')
     if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or args.online_learning_rate!=1e-5: p.error('Online options require online mode')
+    if args.live_resume and not args.rl_settings:
+        from framework.registry import read
+        folder=Path(args.experiment_dir)/args.live_resume
+        try:
+            state=read(folder/'live_state.json')
+            if state.get('live_mode')=='ensemble_rolling_v1':
+                if explicit - {'live_resume','live_ensemble','experiment_dir','live_limit','no_live_plot'}: raise ValueError('Ensemble recovery uses saved settings; only live limit and no-live-plot may be overridden')
+                if args.live_limit<0: raise ValueError('Invalid live limit')
+                from framework.live_ensemble import discover_experts, run_live_ensemble
+                identity=state['identity']; saved=read(folder/'live_config.json')
+                available={e.id:e for e in discover_experts(args.experiment_dir)}
+                experts=[available[e['id']] for e in identity['experts']]
+                if [e.identity for e in experts]!=identity['experts']: raise ValueError('Ensemble expert identity mismatch')
+                cfg=replace(profile,horizon=identity['horizon'])
+                with Experiment(cfg,False,args.experiment_dir,resume_id=folder.name) as run:
+                    run_live_ensemble(experts,cfg,run,saved['calibration_window'],saved['calibration_minimum'],identity['method'],args.experiment_dir,plot=saved['plot'] and not args.no_live_plot,limit=args.live_limit,strategy=identity['strategy'],recovery=state,saved_config=saved)
+                sys.exit(0)
+            if not args.live_ensemble: args.live=True
+        except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
     if args.live_ensemble:
         if any((args.live,args.live_resume,args.model_id,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)):
             p.error("Ensemble live is a separate operation")

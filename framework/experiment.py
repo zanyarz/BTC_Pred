@@ -24,7 +24,7 @@ def experiment_slug(name):
 class Experiment:
     profile_name = None
     profile_yaml = None
-    def __init__(self, cfg, prepare, root, train=False, exp_name=None):
+    def __init__(self, cfg, prepare, root, train=False, exp_name=None, resume_id=None):
         self.cfg = cfg
         self.prepare = prepare
         self.train = train
@@ -34,8 +34,12 @@ class Experiment:
         slug = experiment_slug(self.exp_name)
         if slug:
             self.id = f'{stamp}_{slug}_{cfg.feature_set}_{cfg.normalization}_{uuid.uuid4().hex[:8]}'
+        if resume_id is not None:
+            self.id = resume_id
+        self.resume_id = resume_id
         self.path = Path(root) / self.id
-        self.path.mkdir(parents=True, exist_ok=False)
+        if resume_id is None: self.path.mkdir(parents=True, exist_ok=False)
+        elif not self.path.is_dir(): raise ValueError("Missing recovery directory")
         self.logger = create_logger(self.path / 'experiment.log', self.id)
         self.started = utc()
         self.clock = time.monotonic()
@@ -46,6 +50,9 @@ class Experiment:
         tmp.replace(path)
     def __enter__(self):
         self.save('status.json', {'status':'running','started_utc':self.started})
+        if self.resume_id is not None:
+            self.logger.info('Resuming experiment %s', self.path)
+            return self
         self.save('config.json', {'framework_version':'8.6','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, **asdict(self.cfg)})
         if self.profile_yaml is not None:
             (self.path / 'config_source.yaml').write_text(self.profile_yaml, encoding='utf-8')
