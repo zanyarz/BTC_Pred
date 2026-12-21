@@ -5,10 +5,13 @@ import tensorflow as tf
 from tensorflow import keras
 from framework.model import create_model, get_builder
 from framework.dataset import reconstruct
-from framework.optimization import training_callbacks
+from framework.optimization import training_callbacks, callback_state, restore_callback
+from framework.registry import read, digest
 
 
 def train_model(parts, cfg, run, parent=None):
+    if parent is None:
+        cfg.validate_fresh_training()
     keras.utils.set_random_seed(cfg.seed)
     tr, va = parts['train'], parts['validation']
     for part in (tr, va):
@@ -20,7 +23,6 @@ def train_model(parts, cfg, run, parent=None):
     scale = float(train_y.std())
     scale = (scale if scale > 1e-12 else 1.0) if cfg.target == 'absolute' else max(scale, 1e-12)
     if parent is not None:
-        from framework.registry import read
         saved = read(parent/'target_scaling.json')
         center, scale = saved['center'], saved['scale']
     run.save('target_scaling.json', {'scale':scale, 'center':center, 'target':cfg.target})
@@ -28,13 +30,29 @@ def train_model(parts, cfg, run, parent=None):
     val_target = ((va.y.astype('float64') - center) / scale).astype('float32')
     if parent is not None:
         get_builder(cfg.model)  # Register architecture custom layers before loading.
-    model = create_model(tr.X.shape[1], cfg) if parent is None else keras.models.load_model(parent/'model.keras')
+    state = None
+    legacy = False
+    if parent is not None:
+        state_path = parent/'training_state.json'
+        if state_path.exists():
+            state = read(state_path)
+            for name, expected in state['sha256'].items():
+                if digest(parent/name) != expected:
+                    raise ValueError(f'Resume checkpoint integrity mismatch: {name}')
+        else:
+            if (parent/'latest.keras').exists():
+                raise ValueError('Latest checkpoint has no matching training state')
+            legacy = True
+            run.logger.warning('LEGACY RESUME: latest checkpoint unavailable; using best epoch and saved LR; callback state unavailable')
+    model = create_model(tr.X.shape[1], cfg) if parent is None else keras.models.load_model(parent/('model.keras' if legacy else 'latest.keras'))
     if parent is not None:
         old = read(parent/'config.json')
-        for key, default in [('loss','mse'),('optimizer','adam'),('weight_decay',0.0),('clipnorm',0.0)]:
+        for key, default in [('loss','mse'),('optimizer','adam'),('weight_decay',0.0),('clipnorm',0.0), *[(k,getattr(cfg,k)) for k in ('learning_rate','min_lr','warmup_epochs','lr_scheduler','lr_patience','lr_factor','lr_monitor','checkpoint_monitor','early_stopping_monitor','patience','batch_size','shuffle','seed')]]:
             if old.get(key,default) != getattr(cfg,key):
                 raise ValueError(f'Resume requires matching {key}; use from-scratch to change training objective or optimizer settings')
-        model.optimizer.learning_rate.assign(cfg.learning_rate)
+        if state is not None:
+            if int(model.optimizer.iterations.numpy()) != state['optimizer_iterations'] or not np.isclose(float(model.optimizer.learning_rate.numpy()),state['learning_rate'],rtol=1e-6,atol=0):
+                raise ValueError('Restored optimizer state does not match checkpoint metadata')
     model.summary(print_fn=run.logger.info)
     run.save('training_environment.json', {'tensorflow':tf.__version__, 'keras':getattr(keras,'__version__','unknown'), 'devices':[str(d) for d in tf.config.list_physical_devices()]})
     class EpochLog(keras.callbacks.Callback):
@@ -60,14 +78,31 @@ def train_model(parts, cfg, run, parent=None):
     offset = 0
     best_epoch = 0
     inherited = None
+    schedule_epochs = cfg.epochs
     if parent is not None:
-        summary = read(parent/'training_summary.json')
-        offset = int(summary.get('global_epochs_completed', summary['epochs_completed']))
-        best_epoch = int(summary['best_epoch'])
-        values = model.evaluate(va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
+        if legacy:
+            summary = read(parent/'training_summary.json')
+            offset = best_epoch = int(summary['best_epoch'])
+            schedule_epochs = int(read(parent/'config.json')['epochs'])
+        else:
+            offset = int(state['epoch'])
+            best_epoch = int(state['best_epoch'])
+            schedule_epochs = int(state['schedule_epochs'])
+        source = parent/('model.keras' if legacy else 'best.keras')
+        best_model = keras.models.load_model(source)
+        values = best_model.evaluate(va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
         inherited = {'val_'+k: float(v) for k,v in values.items()}
-        inherited['val_price_mae'] = price_mae(model)
-        shutil.copy2(parent/'model.keras', run.path/'best.keras')
+        inherited['val_price_mae'] = price_mae(best_model)
+        if state is not None:
+            inherited[cfg.checkpoint_monitor] = state['best_monitor_value']
+        shutil.copy2(source, run.path/'best.keras')
+        del best_model
+        import pandas as pd
+        history = pd.read_csv(parent/'training_history.csv')
+        history = history[history['global_epoch'] <= offset].copy()
+        history['epoch'] = history['global_epoch'] - 1
+        history.to_csv(run.path/'training_history.csv',index=False)
+        run.save('resume_info.json', {'legacy':legacy,'checkpoint_epoch':offset,'parent':parent.name,'schedule_epochs':schedule_epochs})
 
     class Best(keras.callbacks.Callback):
         def __init__(self):
@@ -81,15 +116,42 @@ def train_model(parts, cfg, run, parent=None):
                 self.best, self.best_epoch = value, offset + epoch + 1
 
     best = Best()
-    stopping = keras.callbacks.EarlyStopping(monitor=cfg.early_stopping_monitor, mode='min', patience=cfg.patience, restore_best_weights=False, baseline=None if inherited is None else inherited[cfg.early_stopping_monitor])
+    class Stop(keras.callbacks.EarlyStopping):
+        def on_train_begin(self, logs=None):
+            super().on_train_begin(logs)
+            if state is not None:
+                restore_callback(self,state['early_stopping'])
+            elif inherited is not None:
+                self.best = inherited[cfg.early_stopping_monitor]
+                self.best_epoch = best_epoch - 1
+        def on_epoch_end(self, epoch, logs=None):
+            super().on_epoch_end(offset+epoch,logs)
+    stopping = Stop(monitor=cfg.early_stopping_monitor, mode='min', patience=cfg.patience, restore_best_weights=False)
+    lr_callbacks = training_callbacks(cfg,offset,schedule_epochs,None if state is None else state['plateau'],legacy or bool(state and state.get('legacy_schedule')))
+    plateau = next((c for c in lr_callbacks if isinstance(c,keras.callbacks.ReduceLROnPlateau)),None)
     class GlobalEpoch(keras.callbacks.Callback):
         def on_epoch_end(self, epoch, logs=None):
             logs['global_epoch'] = offset + epoch + 1
-    callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + training_callbacks(cfg) + [ keras.callbacks.CSVLogger(str(run.path/'training_history.csv')),
-        best, stopping,
-        keras.callbacks.TerminateOnNaN()]
+    class GlobalCSV(keras.callbacks.CSVLogger):
+        def on_epoch_end(self, epoch, logs=None):
+            super().on_epoch_end(offset+epoch,logs)
+    class Latest(keras.callbacks.Callback):
+        def on_epoch_end(self, epoch, logs=None):
+            tmp = run.path/'latest.tmp.keras'
+            self.model.save(tmp)
+            tmp.replace(run.path/'latest.keras')
+            run.save('training_state.json', {'epoch':offset+epoch+1,'best_epoch':best.best_epoch,
+                'best_monitor_value':best.best,'schedule_epochs':schedule_epochs,
+                'legacy_schedule':legacy or bool(state and state.get('legacy_schedule')),
+                'learning_rate':float(self.model.optimizer.learning_rate.numpy()),
+                'optimizer_iterations':int(self.model.optimizer.iterations.numpy()),
+                'early_stopping':callback_state(stopping),'plateau':callback_state(plateau) if plateau else {},
+                'sha256':{n:digest(run.path/n) for n in ('latest.keras','best.keras','training_history.csv')}})
+    callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + lr_callbacks + [GlobalCSV(str(run.path/'training_history.csv'),append=parent is not None), best, stopping, Latest(), keras.callbacks.TerminateOnNaN()]
     history = model.fit(tr.X, train_target, validation_data=(va.X, val_target), epochs=cfg.epochs,
         batch_size=cfg.batch_size, shuffle=cfg.shuffle, callbacks=callbacks, verbose=1)
+    import pandas as pd
+    cumulative = pd.read_csv(run.path/'training_history.csv')
     model = keras.models.load_model(run.path/'best.keras')
     model.save(run.path/'model.keras')
     pred = model.predict(va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
@@ -97,12 +159,12 @@ def train_model(parts, cfg, run, parent=None):
     if not np.isfinite(price).all(): raise FloatingPointError('Nonfinite reconstructed prices')
     mae = float(np.mean(np.abs(price-va.future)))
     baseline = float(np.mean(np.abs(va.current-va.future)))
-    run.save('training_summary.json', {'epochs_completed':len(history.history['loss']), 'global_epochs_completed':offset+len(history.history['loss']), 'best_epoch':best.best_epoch, 'checkpoint_monitor':cfg.checkpoint_monitor, 'early_stopping_monitor':cfg.early_stopping_monitor, 'lr_monitor':cfg.lr_monitor, 'best_monitor_value':best.best, 'early_stopping_best_epoch':offset+int(np.argmin(history.history[cfg.early_stopping_monitor]))+1, 'parameters':model.count_params(), 'validation_price_mae':mae, 'validation_persistence_mae':baseline, 'test_evaluated':False})
+    run.save('training_summary.json', {'epochs_completed':len(history.history['loss']), 'global_epochs_completed':offset+len(history.history['loss']), 'best_epoch':best.best_epoch, 'checkpoint_monitor':cfg.checkpoint_monitor, 'early_stopping_monitor':cfg.early_stopping_monitor, 'lr_monitor':cfg.lr_monitor, 'best_monitor_value':best.best, 'early_stopping_best_epoch':int(stopping.best_epoch)+1, 'parameters':model.count_params(), 'validation_price_mae':mae, 'validation_persistence_mae':baseline, 'test_evaluated':False})
     run.logger.info('Validation price MAE %.6f | persistence %.6f', mae, baseline)
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     fig, axes = plt.subplots(1,2,figsize=(11,4))
     for ax, metric in zip(axes, ('loss','mae')):
-        ax.plot(history.history[metric],label='train'); ax.plot(history.history['val_'+metric],label='validation'); ax.set_title(metric+' (scaled target)'); ax.set_xlabel('Epoch (zero-based)'); ax.legend()
+        ax.plot(cumulative['global_epoch'],cumulative[metric],label='train'); ax.plot(cumulative['global_epoch'],cumulative['val_'+metric],label='validation'); ax.set_title(metric+' (scaled target)'); ax.set_xlabel('Global epoch'); ax.legend()
     fig.tight_layout(); fig.savefig(run.path/'learning_curves.png',dpi=150); plt.close(fig)

@@ -16,7 +16,7 @@ number,description,command
 15,Interactive training.,python main.py --days 30 --train
 16,Quick fresh training.,python main.py --days 30 --from-scratch --epochs 3 --warmup-epochs 0
 17,Full training.,python main.py --days 365 --from-scratch --epochs 200
-18,Resume.,python main.py --days 30 --resume --epochs 3 --warmup-epochs 0
+18,Continue latest checkpoint for three additional epochs.,python main.py --resume --model-id EXPERIMENT_ID --epochs 3
 19,Load only.,python main.py --days 30 --load
 20,Validation.,python main.py --days 30 --evaluate validation
 21,Evaluate the held-out test partition only after model selection is complete.,python main.py --days 30 --evaluate test
@@ -132,7 +132,7 @@ number,description,command
 131,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
 132,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
 133,Load exact saved model,python main.py --load --model-id EXPERIMENT_ID
-134,Resume exact saved model,python main.py --resume --model-id EXPERIMENT_ID
+134,Continue latest saved training checkpoint for 100 additional epochs,python main.py --resume --model-id EXPERIMENT_ID --epochs 100
 135,Train with MSE,python main.py --config run01 --from-scratch --loss mse --exp-name mse_test
 136,Train with MAE,python main.py --config run01 --from-scratch --loss mae --exp-name mae_test
 137,Train with combined squared loss,python main.py --config run01 --from-scratch --loss combined_squared --exp-name combined_test

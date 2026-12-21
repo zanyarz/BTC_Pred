@@ -14,14 +14,16 @@ def build_model(n_features, cfg):
         x = layers.Dense(
             cfg.ff_dim,
             activation=cfg.activation
-        )(x + x1 if i > 0 else x)
+        )(x)
 
         residual = layers.Activation(cfg.activation_res)(x + x1)
 
         x = UnifiedSelfAttention(
             num_heads=cfg.heads,
             key_dim=cfg.key_dim
-        )(x)
+        )(residual)
+
+        residual = layers.Activation(cfg.activation_res)(x + x1)
 
         x = UnifiedCrossAttention(
             num_heads=cfg.heads,
@@ -29,7 +31,7 @@ def build_model(n_features, cfg):
         )([x, residual])
 
     x = layers.Flatten()(x)
-    x = layers.Dense(1024, activation="softmax")(x)
+    x = layers.Dense(1024, activation=cfg.activation)(x)
     outputs = layers.Dense(1)(x)
 
     return keras.Model(inputs=inputs, outputs=outputs)

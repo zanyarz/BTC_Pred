@@ -252,7 +252,7 @@ if __name__ == '__main__':
     from framework.experiment_resolver import resolve, restore_online
     explicit = {p._option_string_actions[token.split('=')[0]].dest for token in sys.argv[1:] if token.split('=')[0] in p._option_string_actions}
     try:
-        if args.model_id: args.model_id=resolve(args.experiment_dir,args.model_id,'model.keras').name
+        if args.model_id: args.model_id=resolve(args.experiment_dir,args.model_id,None if args.resume else 'model.keras').name
         if args.ensemble_models: args.ensemble_models=[resolve(args.experiment_dir,i,'model.keras').name for i in args.ensemble_models]
         if args.online_resume:
             saved_online=restore_online(args,explicit)
@@ -446,6 +446,9 @@ if __name__ == '__main__':
         return Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
     cfg = effective_config(args, profile)
     if args.suite:
+        if not args.suite_configs:
+            try: cfg.validate_fresh_training()
+            except ValueError as exc: p.error(str(exc))
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment
         from framework.suite import run_suite, SuiteReport
@@ -461,7 +464,7 @@ if __name__ == '__main__':
                     child_args.config = name
                     if child_args.data is None:
                         child_args.data = canonical_source
-                    profiles.append((child_args, effective_config(child_args, selected_profile)))
+                    profiles.append((child_args, effective_config(child_args, selected_profile).validate_fresh_training()))
             except (OSError, ValueError) as exc:
                 p.error(str(exc))
         with SuiteReport(args.experiment_dir, args.exp_name) as run:
@@ -472,7 +475,7 @@ if __name__ == '__main__':
     if args.model_id:
         from dataclasses import fields
         from config import CLI_FIELDS
-        folder=resolve(args.experiment_dir,args.model_id,'model.keras')
+        folder=resolve(args.experiment_dir,args.model_id,None if args.resume else 'model.keras')
         saved=read(folder/'config.json')
         changes={}
         if 'loss' not in explicit:
@@ -485,7 +488,7 @@ if __name__ == '__main__':
             if cli not in explicit: changes[k]=saved[k]
         cfg=replace(cfg,**changes)
     if args.train or args.load or len(sys.argv)==1:
-        candidates=discover(args.experiment_dir,cfg)
+        candidates=discover(args.experiment_dir,cfg,resume=args.resume)
         if args.load or args.resume:
             if not candidates: p.error('No compatible completed model found')
             parent=next((c for c in candidates if c.name==args.model_id),None) if args.model_id else candidates[0]
@@ -505,6 +508,9 @@ if __name__ == '__main__':
             elif not args.train:
                 args.train=input('No compatible model. Train from scratch? [y/N]: ').lower()=='y'
                 if not args.train: sys.exit(0)
+    if args.train and parent is None:
+        try: cfg.validate_fresh_training()
+        except ValueError as exc: p.error(str(exc))
     if parent is not None and not explicit_data and not args.live:
         cfg = replace(cfg, data_path=model_dataset(parent))
     print(f"Dataset: {cfg.data_path}")

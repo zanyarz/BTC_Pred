@@ -72,7 +72,7 @@ class Config:
             raise ValueError("Architecture dimensions and blocks must be positive integers")
         if self.optimizer not in ('adam', 'adamw') or self.lr_scheduler not in ('none', 'plateau', 'cosine'):
             raise ValueError('Invalid optimizer or scheduler')
-        if not all(math.isfinite(v) for v in (self.weight_decay,self.clipnorm,self.lr_factor,self.min_lr)) or min(self.weight_decay,self.clipnorm)<0 or not 0<self.lr_factor<1 or not 0<self.min_lr or self.lr_patience<1 or not 0<=self.warmup_epochs<self.epochs:
+        if not all(math.isfinite(v) for v in (self.weight_decay,self.clipnorm,self.lr_factor,self.min_lr)) or min(self.weight_decay,self.clipnorm)<0 or not 0<self.lr_factor<1 or not 0<self.min_lr or self.lr_patience<1 or not 0<=self.warmup_epochs:
             raise ValueError('Invalid optimization settings')
         if self.optimizer=='adam' and self.weight_decay:
             raise ValueError('Weight decay requires adamw')
@@ -91,6 +91,11 @@ class Config:
         if self.horizon < 1 or not (0 < self.train_fraction < 1 and 0 < self.validation_fraction < 1 and self.train_fraction + self.validation_fraction < 1):
             raise ValueError('Invalid horizon or split fractions')
 
+
+    def validate_fresh_training(self):
+        if self.warmup_epochs >= self.epochs:
+            raise ValueError("Fresh training requires warmup_epochs < epochs")
+        return self
 
 # YAML profiles are resolved explicitly; Config() remains a stable legacy fallback.
 CONFIG_DIR = ROOT / 'configs'
@@ -131,7 +136,7 @@ def load_config(name='main'):
         elif type(value) is not type(default):
             raise ValueError(f'{key}: expected {type(default).__name__}')
         defaults[key] = value
-    cfg = Config(**defaults)
+    cfg = Config(**defaults).validate_fresh_training()
     if min(cfg.heads, cfg.key_dim, cfg.blocks, cfg.ff_dim) < 1 or cfg.seed < 0:
         raise ValueError('Invalid architecture dimensions or seed')
     return cfg, raw

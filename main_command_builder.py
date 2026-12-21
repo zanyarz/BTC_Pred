@@ -178,9 +178,8 @@ def build_command(action, v):
 
         if action=='Resume training':
 
-            # Saved configuration is authoritative; use CLI for explicit training overrides.
-
-            pass
+            # Saved configuration is authoritative except additional epoch budget.
+            add('epochs',integer('epochs',1))
 
         return shlex.join(a)
 
@@ -340,7 +339,8 @@ def build_command(action, v):
 
         settings = {k: (int(v[k]) if k in ('lr_patience','warmup_epochs') else float(v[k]) if k in ('weight_decay','clipnorm','lr_factor','min_lr') else v[k]) for k in ('optimizer', 'weight_decay', 'clipnorm', 'lr_scheduler', 'lr_patience', 'lr_factor', 'min_lr', 'warmup_epochs')}
 
-        Config(epochs=int(v['epochs']),learning_rate=lr,**settings)
+        training_cfg = Config(epochs=int(v['epochs']),learning_rate=lr,**settings)
+        if action != 'Resume training': training_cfg.validate_fresh_training()
 
         for k,value in settings.items(): add(k,value)
 
@@ -641,7 +641,7 @@ class Builder:
             if a=='Multi-config suite': msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
             if a=='Experiment suite': msg=f"{math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; prefixed report files in reserved _suites directory; evaluations nested under models. "+msg
 
-            if a in EVAL | LIVE | {'Resume training','Load model'}: msg+=' Explicit model IDs restore saved settings; profile fields are ignored in that mode.'
+            if a in EVAL | LIVE | {'Resume training','Load model'}: msg+=' Explicit model IDs restore saved settings; resume uses the epoch field as additional epochs.'
 
             if a=='Recover live session': msg+=' Calibration settings are restored from the checkpoint.'
 

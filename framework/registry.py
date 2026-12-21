@@ -15,14 +15,14 @@ def digest(path):
     with path.open('rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
 
-def discover(root, cfg):
+def discover(root, cfg, resume=False):
     found=[]
-    for path in sorted(Path(root).glob('*/model.keras'), reverse=True):
-        folder=path.parent
+    for folder in sorted({p.parent for p in Path(root).glob('*/model.keras')} | ({p.parent for p in Path(root).glob('*/training_state.json')} if resume else set()), reverse=True):
         if folder.name == SUITE_REPORT_DIR: continue
         try:
             config=read(folder/'config.json')
-            if read(folder/'status.json')['status']!='completed': continue
+            status = read(folder/'status.json')['status']
+            if status != 'completed' and not (resume and status == 'interrupted' and (folder/'training_state.json').is_file()): continue
             if config['model'] != cfg.model: continue
             if config.get('loss','mse') != cfg.loss: continue
             if any(config[k]!=getattr(cfg,k) for k in KEYS): continue
