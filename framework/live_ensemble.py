@@ -53,16 +53,20 @@ def fusion_inputs(prices,current):
     return np.asarray(prices,dtype=float)/np.asarray(current,dtype=float)[...,None]-1
 
 
-def fit_fusion(root,experts,horizon,run):
+def fit_fusion(root,experts,horizon,run,loss=None):
     from tensorflow import keras
     from framework.offline_fusion import offline_rows
+    from framework.losses import get_loss, choose_fusion_loss
+    loss = choose_fusion_loss() if loss is None else loss
+    objective = get_loss(loss)
+    run.save("fusion_objective.json", {"loss": loss})
+    run.logger.info("Fusion objective: %s", loss)
     run.logger.info("Training learned fusion from held-out historical expert predictions")
     (x,y,c),(vx,vy,vc)=offline_rows(root,experts,horizon,run)
     center=x.mean(0); scale=np.maximum(x.std(0),1e-8); yc=float(y.mean()); ys=max(float(y.std()),1e-8)
     keras.utils.set_random_seed(42)
     model=keras.Sequential([keras.layers.Input((x.shape[1],)),keras.layers.Dense(16,activation='elu'),keras.layers.Dense(1)])
-    from framework.losses import get_loss
-    model.compile(optimizer='adam',loss=get_loss('mse'))
+    model.compile(optimizer='adam',loss=objective)
     model.fit((x-center)/scale,(y-yc)/ys,validation_data=((vx-center)/scale,(vy-yc)/ys),epochs=100,batch_size=32,shuffle=False,verbose=0,callbacks=[keras.callbacks.EarlyStopping(patience=10,restore_best_weights=True)])
     pred=model.predict((vx-center)/scale,verbose=0).reshape(-1)*ys+yc
     run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
@@ -72,6 +76,8 @@ def fit_fusion(root,experts,horizon,run):
 
 def load_fusion(folder):
     from tensorflow import keras
+    from framework.losses import register_losses
+    register_losses()
     model=keras.models.load_model(folder/'fusion.keras',compile=False)
     scale=read(folder/'fusion_scaling.json')
     center=np.asarray(scale['center']); width=np.asarray(scale['scale'])

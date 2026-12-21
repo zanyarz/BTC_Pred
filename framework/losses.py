@@ -82,3 +82,23 @@ def get_loss(name):
             return cauchy_loss
         case _:
             raise ValueError(f'Unknown loss: {name}. Available losses: {list_losses()}')
+
+
+def choose_fusion_loss(interactive=None):
+    """Prompt once for fresh learned fusion; noninteractive runs retain MSE."""
+    import sys
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    if not interactive:
+        return 'mse'
+    print('The default ensemble fusion loss is MSE.')
+    if input('Would you like to see a list of available loss functions? [y/N]: ').strip().lower() not in ('y', 'yes'):
+        return 'mse'
+    names = list_losses()
+    for i, name in enumerate(names, 1):
+        print(f'{i}. {name}')
+    while True:
+        choice = input('Select fusion loss [1]: ').strip() or '1'
+        if choice.isdigit() and 1 <= int(choice) <= len(names):
+            return names[int(choice)-1]
+        print('Invalid selection. Please select a listed number.')

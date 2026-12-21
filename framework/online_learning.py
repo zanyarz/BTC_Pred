@@ -10,11 +10,11 @@ from framework.data_loader import load_data,COLUMNS
 from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance
 
 
-def objective_metadata(experts, method, scope):
+def objective_metadata(experts, method, scope, fusion_loss="mse"):
     """Record objectives separately from recovery identity/settings."""
     return dict(experts=[dict(id=e.id, loss=getattr(e.cfg, 'loss', 'mse'),
                               adaptive=scope in ('experts', 'both')) for e in experts],
-                fusion=dict(loss='mse', adaptive=scope in ('fusion', 'both')) if method=='learned' else None)
+                fusion=dict(loss=fusion_loss, adaptive=scope in ('fusion', 'both')) if method=='learned' else None)
 
 
 def samples(frame,e):
@@ -193,7 +193,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     import copy, requests, tensorflow as tf
     from types import SimpleNamespace
     from tensorflow import keras
-    from framework.losses import register_losses
+    from framework.losses import register_losses, choose_fusion_loss, list_losses
     register_losses()
     from framework.async_training import TrainingWorker
     from framework.live import fetch_developing, append
@@ -207,6 +207,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     settings.update(policy)
     rl_settings=getattr(args,"rl_settings",None)
     if rl_settings: settings["rl_settings"]=rl_settings
+    fusion_loss='mse'
     fusion=None; fs=None; models=[]; train_fusion=None; saved_models=[]; saved_fusion=None
     def load(path,training):
         with tf.device('/GPU:0' if training and tf.config.list_logical_devices('GPU') else '/CPU:0'):
@@ -219,6 +220,10 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         old=root/args.online_resume; folder=old/'online_snapshots'/read(old/'online_latest.json')['generation']; state=read(folder/'state.json')
         if {**LR_DEFAULTS, **state['settings']}!=settings: raise ValueError('Recovery settings mismatch')
         state['settings']=settings
+        if method=='learned':
+            fusion_loss=(state.get('objectives', {}).get('fusion') or {}).get('loss', 'mse')
+            if fusion_loss not in list_losses(): raise ValueError('Unknown saved fusion loss')
+            run.save('fusion_objective.json', {'loss': fusion_loss})
         frame=load_data(folder/'dataset.csv',None)[COLUMNS]; fs=state['fs']
     else:
         sources=[read(root/e.id/'data_source.json') for e in experts]
@@ -226,7 +231,10 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         for s in sources:
             if digest(Path(s['path']))!=s['sha256']: raise ValueError('Original snapshot hash mismatch')
         frame=load_data(Path(sources[0]['path']),max(days))[COLUMNS]
-        if method=='learned': fit_fusion(root,experts,horizon,run); fs=read(run.path/'fusion_scaling.json')
+        if method=='learned':
+            fusion_loss=choose_fusion_loss()
+            fit_fusion(root,experts,horizon,run,loss=fusion_loss)
+            fs=read(run.path/'fusion_scaling.json')
         last=int(frame.Timestamp.iloc[-1])+60
         state=dict(settings=settings,expert_pending=[],total=0,sums=[0.,0.,0.],last=last,trained=[last]*len(experts),epoch=last,pending=[],native_pending=[],history=[],fusion_rows=[],fusion_trained=0,issued=0,generation=0,fs=fs)
     for i,e in enumerate(experts):
@@ -248,7 +256,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         control_rl=Agent(3,seed=rl_settings['seed'],alpha=rl_settings['alpha'],epsilon=rl_settings['epsilon'],state=state.get('control_rl'))
         state.setdefault('control_transition',None)
         state.setdefault('control_errors',[])
-    objectives=objective_metadata(experts,method,scope)
+    objectives=objective_metadata(experts,method,scope,fusion_loss)
     if 'objectives' in state and state['objectives']!=objectives:
         raise ValueError('Recovery objective metadata mismatch')
     state['objectives']=objectives
@@ -276,7 +284,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             st['forecast_rl']=forecast_rl.agent.dump(); st['control_rl']=control_rl.dump()
         commit(run,frame,[SimpleNamespace(model=m) for m in saved_models],saved_fusion,st)
     run.save('online_config.json',settings); checkpoint(frame,state)
-    worker=TrainingWorker(); session=requests.Session(); fig=None; initial=state['issued']; scored=[]; observations=[]; failed=False; submitted_at=None; deferred_candle=False; missed_cycles=0
+    worker=TrainingWorker(); session=requests.Session(); fig=None; initial_issued=state['issued']; scored=[]; observations=[]; failed=False; submitted_at=None; deferred_candle=False; missed_cycles=0
     if not args.no_live_plot:
         import matplotlib.pyplot as plt
         exp_name = getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')
@@ -433,7 +441,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                         if method!='individual': info_box(ax,row,experts,method,horizon)
                         fig.canvas.draw_idle()
                 run.logger.info('Generation %d | inference cycle %.3fs | training active %s',state['generation'],time.monotonic()-tick,worker.job is not None)
-                if args.live_limit and state['issued']-initial>=args.live_limit: break
+                if args.live_limit and state['issued']-initial_issued>=args.live_limit: break
             except (ValueError,KeyError,requests.RequestException) as exc: run.logger.warning('Observation deferred: %s',exc)
             elapsed=time.monotonic()-tick
             if state['issued']==issued_before:
