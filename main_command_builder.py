@@ -37,7 +37,7 @@ ACTIONS = {
 
     'Live ensemble': '--live-ensemble', 'Live forecasting': '--live', 'Recover live session': '',
 
-    'Experiment suite': '--suite', 'Multi-config suite': '--suite', 'Reopen dashboard': '',
+    'Experiment suite': '--suite', 'Multi-config suite': '--suite', 'Resume multi-config suite': '--suite-resume', 'Resume experiment suite': '--suite-resume', 'Reopen dashboard': '',
 
     'Command center': '--manual', 'CLI help': '--help', 'Regression tests': '',
 
@@ -45,7 +45,7 @@ ACTIONS = {
 
 }
 
-TRAIN = {'Train one model','Interactive training','Resume training','Experiment suite'}
+TRAIN = {'Train one model','Interactive training','Resume training','Experiment suite','Resume experiment suite'}
 
 EVAL = {'Evaluate validation','Evaluate test'}
 
@@ -62,6 +62,7 @@ ONLINE = {'Online individual','Online ensemble'}
 from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES as ONLINE_LR_CHOICES, validate as validate_online_lr
 
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_configs='',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
+DEFAULTS['suite_epochs'] = ''
 DEFAULTS.update(rl_config='dqn01',rl_trade_minutes='',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20',rl_alpha='',rl_epsilon='',rl_cap='',rl_fee_bps='',rl_slippage_bps='',rl_funding_bps='',rl_drawdown_limit='')
 DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
@@ -183,11 +184,12 @@ def build_command(action, v):
 
         return shlex.join(a)
 
-    if action=='Multi-config suite':
+    if action in {'Multi-config suite','Resume multi-config suite'}:
         profiles = required('suite_configs').split()
         if len(set(profiles)) != len(profiles) or any(x not in list_configs() for x in profiles):
             raise ValueError('suite_configs: select distinct existing YAML profile names')
         a.extend(['--suite-configs', *profiles])
+        if v.get('suite_epochs','').strip(): add('epochs',integer('suite_epochs',1))
         for k, allowed in [('suite_features', FEATURES), ('suite_normalizations', NORMS), ('suite_seeds', None), ('suite_losses', LOSS_NAMES)]:
             items = v.get(k, '').split()
             if not items: continue
@@ -360,7 +362,7 @@ def build_command(action, v):
 
         if action=='Recover live session': add('live_resume',required('live_resume'))
 
-    if action=='Experiment suite':
+    if action in {'Experiment suite','Resume experiment suite'}:
 
         for k,allowed in [('suite_features',FEATURES),('suite_normalizations',NORMS),('suite_seeds',None),('suite_losses',LOSS_NAMES)]:
 
@@ -377,7 +379,7 @@ def build_command(action, v):
 
         if v['suite_calibrate']: a.append('--suite-calibrate')
 
-    if (action=='Evaluate validation' and v['calibrate']) or action=='Live forecasting' or (action=='Experiment suite' and v['suite_calibrate']):
+    if (action=='Evaluate validation' and v['calibrate']) or action=='Live forecasting' or (action in {'Experiment suite','Resume experiment suite'} and v['suite_calibrate']):
 
         w=integer('calibration_window',2); m=integer('calibration_minimum',2)
 
@@ -565,8 +567,8 @@ class Builder:
 
             f('exp_name','Experiment name (optional; sequential ID)'); f('experiment_dir','Experiment directory (optional)')
 
-        elif a=='Multi-config suite':
-            f('suite_configs','YAML profiles (space-separated)')
+        elif a in {'Multi-config suite','Resume multi-config suite'}:
+            f('suite_configs','YAML profiles (space-separated)'); f('suite_epochs','Total epoch budget (blank = inherit)')
             f('suite_features','Suite features (blank = inherit)'); f('suite_normalizations','Suite norms (blank = inherit)'); f('suite_seeds','Suite seeds (blank = inherit)'); f('suite_losses','Suite losses (blank = inherit)'); f('suite_calibrate','Include calibration')
             f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
             f('exp_name','Experiment name (optional; sequential ID)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
@@ -618,11 +620,11 @@ class Builder:
 
             if a=='Recover live session': f('live_resume','Previous live experiment ID')
 
-            if a=='Experiment suite':
+            if a in {'Experiment suite','Resume experiment suite'}:
 
                 f('suite_features','Suite features (blank = inherit)'); f('suite_normalizations','Suite norms (blank = inherit)'); f('suite_seeds','Suite seeds (blank = inherit)'); f('suite_losses','Suite losses (space-separated; blank = inherit)', LOSS_NAMES); f('suite_calibrate','Include calibration')
 
-            if a in {'Evaluate validation','Live forecasting','Experiment suite'}: f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
+            if a in {'Evaluate validation','Live forecasting','Experiment suite','Resume experiment suite'}: f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
 
             if a=='Update data': f('buffer_minutes','Update buffer (minutes)')
 
@@ -638,8 +640,8 @@ class Builder:
 
             self.command=build_command(a,v); msg='Ready to copy. Run from BTC_Pred in your activated environment.'
 
-            if a=='Multi-config suite': msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
-            if a=='Experiment suite': msg=f"{math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; prefixed report files in reserved _suites directory; evaluations nested under models. "+msg
+            if a in {'Multi-config suite','Resume multi-config suite'}: msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
+            if a in {'Experiment suite','Resume experiment suite'}: msg=f"{math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; prefixed report files in reserved _suites directory; evaluations nested under models. "+msg
 
             if a in EVAL | LIVE | {'Resume training','Load model'}: msg+=' Explicit model IDs restore saved settings; resume uses the epoch field as additional epochs and accepts intact checkpoints from failed or interrupted runs.'
 

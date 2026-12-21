@@ -117,6 +117,12 @@ def append_command_history():
         print(f'Warning: cannot append command history: {exc}', file=sys.stderr)
 
 
+def write_suite_receipt(path, value):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(value, encoding='utf-8')
+    tmp.replace(path)
+
+
 if __name__ == '__main__':
     append_command_history()
     p = argparse.ArgumentParser(description='V8.6 BTC OHLCV research framework')
@@ -203,6 +209,7 @@ if __name__ == '__main__':
     p.add_argument("--live-limit", type=int, default=0)
     p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
+    p.add_argument('--suite-resume', action='store_true')
     p.add_argument('--suite-configs', nargs='+', help='Compare YAML profiles in one validation suite')
     p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
     p.add_argument('--suite-normalizations', nargs='+', choices=['none','standard','robust'])
@@ -222,6 +229,8 @@ if __name__ == '__main__':
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     args = p.parse_args()
+    if args.suite_resume and args.suite: p.error("Choose --suite or --suite-resume")
+    args.suite = args.suite or args.suite_resume
     if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):
         p.error("Use either --config or --suite-configs, not both")
     args.rl_settings=None
@@ -425,7 +434,15 @@ if __name__ == '__main__':
     if args.calibrate and args.evaluate != "validation": p.error("Calibration requires --evaluate validation")
     if not 2 <= args.calibration_minimum <= args.calibration_window: p.error("Invalid calibration window/minimum")
     explicit_data = args.data is not None
-    if not explicit_data:
+    if args.suite_resume:
+        from framework.suite import SuiteReport
+        from framework.registry import read
+        report = SuiteReport(args.experiment_dir, args.exp_name, resume=True)
+        pinned = Path(read(report.file('suite_plan.json'))['dataset'])
+        if explicit_data and args.data.resolve() != pinned:
+            p.error('Suite dataset differs from original')
+        args.data = pinned
+    elif not explicit_data:
         args.data = latest_dataset(Config().data_path)
     if args.update_data:
         if any((args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.model_id)):
@@ -452,22 +469,24 @@ if __name__ == '__main__':
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment
         from framework.suite import run_suite, SuiteReport
+        if not args.suite_resume:
+            report = SuiteReport(args.experiment_dir, args.exp_name)
         profiles = None
         if args.suite_configs:
             profiles = []
-            canonical_source = latest_dataset(Config().data_path)
+            canonical_source = args.data if args.suite_resume else latest_dataset(Config().data_path)
             try:
                 for name in dict.fromkeys(args.suite_configs):
                     selected_profile, _ = load_config(name)
                     p.set_defaults(**parser_defaults(selected_profile))
                     child_args = p.parse_args()
                     child_args.config = name
-                    if child_args.data is None:
+                    if args.suite_resume or child_args.data is None:
                         child_args.data = canonical_source
                     profiles.append((child_args, effective_config(child_args, selected_profile).validate_fresh_training()))
             except (OSError, ValueError) as exc:
                 p.error(str(exc))
-        with SuiteReport(args.experiment_dir, args.exp_name) as run:
+        with report as run:
             run_suite(args,cfg,run,profiles=profiles)
         sys.exit(0)
     from framework.registry import discover, read, manifest
@@ -544,7 +563,7 @@ if __name__ == '__main__':
             from framework.evaluator import evaluate
             with Experiment(cfg, True, parent / "evaluations" / args.evaluate, exp_name=args.exp_name or args.evaluate) as run:
                 if args.suite_child_receipt:
-                    args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")
+                    write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))
                 fingerprint=run.fingerprint()
                 if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
                     raise ValueError('Evaluation requires identical original dataset content')
@@ -568,7 +587,7 @@ if __name__ == '__main__':
                 save_dashboard(run.path)
                 dashboard_path=run.path.resolve()
             if args.suite_child_receipt:
-                args.suite_child_receipt.write_text(str(dashboard_path), encoding="utf-8")
+                write_suite_receipt(args.suite_child_receipt, str(dashboard_path))
             if args.plot:
                 import subprocess, os
                 env=os.environ.copy(); env.pop("MPLBACKEND",None)
@@ -581,7 +600,7 @@ if __name__ == '__main__':
     import numpy as np
     with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
         if args.suite_child_receipt:
-            args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")
+            write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))
         fingerprint = run.fingerprint()
         if parent is not None:
             if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
@@ -610,4 +629,4 @@ if __name__ == '__main__':
                 manifest(run)
 
     if args.suite_child_receipt:
-        args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")
+        write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))

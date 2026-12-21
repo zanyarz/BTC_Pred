@@ -2,6 +2,9 @@
 """Sequential validation-only experiments on one pinned dataset."""
 
 import itertools
+import re
+import fcntl
+from contextlib import contextmanager
 import json
 from framework.experiment import experiment_slug, utc, allocate_id
 from framework.logger import create_logger, close_logger
@@ -17,10 +20,19 @@ from framework.registry import read, digest, SUITE_REPORT_DIR
 
 class SuiteReport:
     """Uniquely prefixed reports in one reserved directory."""
-    def __init__(self, root, name=None):
+    def __init__(self, root, name=None, resume=False):
         self.path = Path(root) / SUITE_REPORT_DIR
         self.path.mkdir(parents=True, exist_ok=True)
-        self.id = allocate_id(self.path, 'suite_' + (experiment_slug(name) or 'run'), report=True)
+        self.resume = resume
+        stem = 'suite_' + (experiment_slug(name) or 'run')
+        if resume:
+            matches = [p for p in self.path.glob(stem + '_*_suite_plan.json')
+                       if re.fullmatch(re.escape(stem) + r'_\d+_suite_plan.json', p.name)]
+            if len(matches) != 1:
+                raise ValueError('Suite resume requires exactly one matching suite name; found %d' % len(matches))
+            self.id = matches[0].name.removesuffix('_suite_plan.json')
+        else:
+            self.id = allocate_id(self.path, stem, report=True)
         self.failures = 0
         self.logger = create_logger(self.file('experiment.log'), self.id)
 
@@ -34,6 +46,13 @@ class SuiteReport:
         tmp.replace(path)
 
     def __enter__(self):
+        self.lock = self.file('lock').open('a')
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.lock.close()
+            close_logger(self.logger)
+            raise RuntimeError('Suite is already active')
         self.save('status.json', {'status': 'running', 'started_utc': utc()})
         self.logger.info('Suite report prefix: %s', self.path / self.id)
         return self
@@ -43,6 +62,7 @@ class SuiteReport:
             self.save('status.json', {'status': ('completed_with_failures' if self.failures else 'completed') if typ is None else 'interrupted' if issubclass(typ, KeyboardInterrupt) else 'failed', 'finished_utc': utc(), 'error': str(value) if value else None})
         finally:
             close_logger(self.logger)
+            self.lock.close()
         return False
 
 
@@ -82,19 +102,32 @@ class ChildFailed(RuntimeError):
         self.child = child
 
 
+@contextmanager
+def persistent_receipt(path):
+    path.mkdir(parents=True, exist_ok=True)
+    yield path
+
+
 def invoke_child(script, flags, expected_root, sha, receipt_root):
     """Use a private receipt per subprocess; unrelated runs cannot be selected."""
-    with tempfile.TemporaryDirectory(prefix='child_', dir=receipt_root) as tmp:
+    with (tempfile.TemporaryDirectory(prefix='child_') if receipt_root is None else persistent_receipt(receipt_root)) as tmp:
         receipt = Path(tmp) / 'result.txt'
         try:
             subprocess.run([sys.executable, str(script), *flags,
                             '--suite-child-receipt', str(receipt.resolve())], check=True)
         except subprocess.CalledProcessError as exc:
-            if exc.returncode < 0 or exc.returncode == 130:
-                raise
             child = Path(receipt.read_text(encoding='utf-8')).resolve() if receipt.exists() else None
             if child is not None and child.parent != expected_root.resolve():
                 raise RuntimeError('Child experiment returned an unexpected location') from exc
+            if exc.returncode < 0 or exc.returncode == 130:
+                if child is not None and (child / 'status.json').exists():
+                    status = read(child / 'status.json')
+                    if status.get('status') == 'running':
+                        status.update(status='interrupted', error=str(exc))
+                        tmp_status = child / 'status.json.tmp'
+                        tmp_status.write_text(json.dumps(status))
+                        tmp_status.replace(child / 'status.json')
+                raise
             error = str(exc)
             if child is not None and (child / 'status.json').exists():
                 error = read(child / 'status.json').get('error') or error
@@ -129,7 +162,7 @@ def run_suite(args, cfg, run, profiles=None):
     if multi and len({(c.historical_days, c.horizon, c.train_fraction, c.validation_fraction) for _, c in profiles}) != 1:
         raise ValueError('Suite profiles must share history, horizon and split fractions for comparable validation')
     sha = digest(source)
-    run.save('suite_plan.json', {
+    plan = {
         'dataset': str(source), 'sha256': sha,
         'cases': [[a.config, f, n, seed, loss] if multi else [f, n, seed, loss]
                   for a, c, f, n, seed, loss in cases],
@@ -141,22 +174,80 @@ def run_suite(args, cfg, run, profiles=None):
             'lr_monitor': cfg.lr_monitor}),
         'profiles': {a.config: vars(c) for a, c in profiles},
         'calibrate': args.suite_calibrate,
-    })
+        'calibration_window': args.calibration_window,
+        'calibration_minimum': args.calibration_minimum,
+        'resume_version': 1,
+    }
+    plan = json.loads(json.dumps(plan, default=str))
+    if run.resume:
+        if read(run.file('suite_plan.json')) != plan:
+            raise ValueError('Suite plan differs from original or legacy suite lacks recovery metadata')
+    else:
+        run.save('suite_plan.json', plan)
 
     rows = []
     failures = []
     progress = []
+    state_path = run.file('suite_state.json')
+    if run.resume:
+        state = read(state_path)
+        if len(state) != len(cases):
+            raise ValueError('Suite state does not match plan')
+    else:
+        state = [{} for _ in cases]
+        run.save('suite_state.json', state)
+
+    def persist():
+        run.save('suite_state.json', state)
+        all_rows = [dict(e['row'], status='completed') for e in state if e.get('row')]
+        current_failures = [e['failure_history'][-1] for e in state if not e.get('row') and e.get('failure_history')]
+        run.save('suite_progress.json', all_rows + current_failures)
+        run.save('suite_failures.json', [f for e in state for f in e.get('failure_history', [])])
+        csv_path = run.file('suite_results.csv')
+        tmp = csv_path.with_suffix('.tmp')
+        pd.DataFrame(all_rows + current_failures).to_csv(tmp, index=False)
+        tmp.replace(csv_path)
+
     root = Path(args.experiment_dir).resolve()
     script = Path(__file__).resolve().parents[1] / 'main.py'
 
     root.mkdir(parents=True, exist_ok=True)
 
-    def invoke(flags, expected_root):
+    def invoke(flags, expected_root, receipt_dir):
         if digest(source) != sha:
             raise RuntimeError('Dataset changed')
-        return invoke_child(script, flags, expected_root, sha, None)
+        return invoke_child(script, flags, expected_root, sha, receipt_dir)
 
-    for args, cfg, f, n, s, loss in cases:
+    for index, (args, cfg, f, n, s, loss) in enumerate(cases):
+        entry = state[index]
+        if entry.get('row'):
+            row = entry['row']
+            model_path = Path(args.experiment_dir).resolve() / row['model_id']
+            evaluation_path = Path(args.experiment_dir).resolve() / row['evaluation_path']
+            if read(model_path / 'status.json')['status'] != 'completed' or read(evaluation_path / 'status.json')['status'] != 'completed':
+                raise ValueError('Completed suite case artifacts are missing or incomplete')
+            if read(model_path / 'data_source.json')['sha256'] != sha:
+                raise ValueError('Completed suite case dataset differs')
+            rows.append(row)
+            progress.append(dict(row, status='completed'))
+            continue
+        def launch(flags, expected_root, stage):
+            attempts = entry.setdefault(stage, [])
+            receipt_dir = run.file(f'case_{index}_{stage}_{len(attempts)}')
+            attempts.append(str(receipt_dir))
+            persist()
+            return invoke(flags, expected_root, receipt_dir)
+
+        def previous(stage, expected_root):
+            for directory in reversed(entry.get(stage, [])):
+                receipt = Path(directory) / 'result.txt'
+                if receipt.exists():
+                    child = Path(receipt.read_text()).resolve()
+                    if child.parent != expected_root.resolve():
+                        raise ValueError('Unexpected suite child path')
+                    return child
+            return None
+
         common = [
             '--config', getattr(args, 'config', 'main'),
             '--heads', str(cfg.heads),
@@ -218,13 +309,27 @@ def run_suite(args, cfg, run, profiles=None):
         stage = 'training'
         model = None
         try:
-            model = invoke(common + [
-                '--exp-name', label,
-                '--from-scratch',
-            ], root)
+            model = previous('training', root)
+            if model is None:
+                model = launch(common + ['--exp-name', label, '--from-scratch'], root, 'training')
+            elif read(model / 'status.json')['status'] != 'completed':
+                if read(model / 'status.json')['status'] == 'running':
+                    raise ValueError('Child still marked running; verify it has stopped before recovery')
+                checkpoint = read(model / 'training_state.json')
+                remaining = cfg.epochs - checkpoint['epoch']
+                if remaining <= 0:
+                    raise ValueError('Incomplete child has exhausted its epoch budget; manual recovery required')
+                # The individual trainer verifies checkpoint hashes and optimizer state.
+                model = launch(['--config', args.config, '--experiment-dir', str(root),
+                                '--resume', '--model-id', model.name, '--epochs', str(remaining)],
+                               root, 'training')
+            if read(model / 'data_source.json')['sha256'] != sha:
+                raise ValueError('Suite child dataset differs')
 
             stage = "validation"
-            ev = invoke(common + [
+            ev = previous("validation", model / "evaluations" / "validation") if entry.get("validation") else None
+            if ev is None or read(ev / "status.json")["status"] != "completed":
+                ev = launch(common + [
                 '--exp-name', label + '_validation',
                 '--evaluate', 'validation',
                 '--model-id', model.name,
@@ -237,8 +342,12 @@ def run_suite(args, cfg, run, profiles=None):
                     str(args.calibration_minimum),
                 ]
                 if args.suite_calibrate else []
-            ), model / "evaluations" / "validation")
+            ), model / "evaluations" / "validation", "validation")
 
+        except (KeyboardInterrupt, subprocess.CalledProcessError) as exc:
+            entry.setdefault('interruptions', []).append({'stage': stage, 'error': str(exc), 'utc': utc()})
+            persist()
+            raise
         except ChildFailed as exc:
             if digest(source) != sha:
                 raise RuntimeError('Dataset changed') from exc
@@ -247,12 +356,13 @@ def run_suite(args, cfg, run, profiles=None):
                            status='failed', stage=stage, error=str(exc),
                            model_id=model.name if model else (exc.child.name if exc.child else None),
                            failed_path=str(exc.child.relative_to(root)) if exc.child else None)
+            entry.setdefault('failure_history', []).append(failure)
             failures.append(failure)
             progress.append(failure)
             run.failures = len(failures)
             run.logger.error('Suite case %s failed during %s: %s', label, stage, exc)
             run.save('suite_failures.json', failures)
-            run.save('suite_progress.json', progress)
+            persist()
             continue
 
         m = read(ev / 'evaluation.json')
@@ -267,7 +377,7 @@ def run_suite(args, cfg, run, profiles=None):
             'loss': loss,
             'model_id': model.name,
             'evaluation_id': ev.name,
-            'evaluation_path': str(ev.relative_to(root)),
+            'evaluation_path': str(ev.resolve().relative_to(root.resolve())),
             'first_issue': p['first_issue'],
             'last_target': p['last_target'],
             **{
@@ -291,13 +401,14 @@ def run_suite(args, cfg, run, profiles=None):
                 affine_mae=c['affine']['mae'],
             )
 
+        entry['row'] = row
         rows.append(row)
         progress.append(dict(row, status='completed'))
-        run.save('suite_progress.json', progress)
+        persist()
 
     frame = compare(rows)
     pd.DataFrame([dict(row, status='completed') for row in frame.to_dict('records')] + failures).to_csv(run.file('suite_results.csv'), index=False)
-    run.save('suite_failures.json', failures)
+    run.save('suite_failures.json', [f for e in state for f in e.get('failure_history', [])])
     if frame.empty:
         run.logger.warning('No successful validation cases; comparison plot omitted')
         return

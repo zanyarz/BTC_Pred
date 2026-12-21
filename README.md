@@ -1,6 +1,8 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.2
+# BTC OHLCV Research Framework (with Unified Attention) - V9.3
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
+
+V9.3 verification: The initial Mac regression run passed 121 of 122 tests; a path-normalization fix was proposed for the remaining suite recovery test. Full regression confirmation and end-to-end TensorFlow suite continuation remain pending.
 
 ## Framework at a glance
 
@@ -596,7 +598,7 @@ python main_command_builder.py
 
 Loss-suite synchronization: eight focused suite and online Command Builder tests passed in a CPU-side audit environment without TensorFlow. Full training and regression verification remains required on the target environment.
 
-Release verification status (V9.2): All 115 unit tests passed on the Apple M4 Mac environment. Offline training continuation was verified across 10 + 5 + 2 epochs, preserving optimizer iterations (630, 945, 1071), original scheduler duration, minimum learning rate, global epoch numbering and cumulative history. Short resume requests no longer require a warmup override. Best/latest checkpoint selection when they differ, interrupted-training recovery and nonzero early-stopping patience recovery remain pending runtime verification. Exact RNG recovery is not implemented. No forecasting superiority or trading profitability is claimed. Completed-candle offline training and developing-candle live inference differ; prospective evaluation is essential.
+Previous release verification (V9.2): All 115 unit tests passed on the Apple M4 Mac environment. Offline training continuation was verified across 10 + 5 + 2 epochs, preserving optimizer iterations (630, 945, 1071), original scheduler duration, minimum learning rate, global epoch numbering and cumulative history. Short resume requests no longer require a warmup override. Best/latest checkpoint selection when they differ, interrupted-training recovery and nonzero early-stopping patience recovery remain pending runtime verification. Exact RNG recovery is not implemented. No forecasting superiority or trading profitability is claimed. Completed-candle offline training and developing-candle live inference differ; prospective evaluation is essential.
 
 ## 8. Configuration and command reference
 
@@ -667,3 +669,21 @@ Additional operation flags:
 
 Use `python main.py --help` for the authoritative parser options. The RL command reference was checked against the supplied latest repository archive; earlier sections retain the existing framework documentation. Runtime behavior on the final local checkout still requires the verification described in Section 7.
 
+
+
+### Resume an offline suite
+
+Repeat the original suite command with `--suite-resume` instead of `--suite`:
+
+```bash
+python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
+```
+
+The name must identify exactly one suite. The original resolved plan and pinned dataset
+must match. The original epoch budget is retained; individual continuation receives
+only the remaining epochs. Completed cases are skipped; pending cases start fresh.
+The suite stores durable child receipts and case state alongside its original reports.
+Native child crashes are marked interrupted when observed by the parent.
+Legacy suites without durable state, missing or invalid checkpoints, and children
+still marked running are rejected rather than guessed or silently restarted.
+Individual resume retains its existing checkpoint and optimizer semantics.

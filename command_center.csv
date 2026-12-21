@@ -179,3 +179,4 @@ number,description,command
 178,Adaptive individual online with saved expert loss,python main.py --config run01 --live-online-adaptive --model-id EXPERIMENT_ID
 179,Deep RL loss selected in configs/deep_rl/dqn01.yaml (Huber default; MSE or MAE supported),python main.py --config run01 --deep-trading-policy --rl-config dqn01
 180,Compare three YAML profiles using MAE in one validation suite,python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae
+181,Resume original offline suite (same settings and total epoch budget).,python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
