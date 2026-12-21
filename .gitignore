@@ -19,3 +19,4 @@ environments/portable.yml
 environments/pip-dependencies.txt
 /experiment2/
 /experiments2/
+*.zip

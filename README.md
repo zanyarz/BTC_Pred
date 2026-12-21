@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.4
+# BTC OHLCV Research Framework (with Unified Attention) - V9.5
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -12,7 +12,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations and configurable forecast horizons.
 - **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
-- **Offline training & evaluation** — fresh training, model loading, continued training, chronological validation/testing, persistence baselines and forecast calibration.
+- **Offline training & evaluation** — fresh training, model loading, continued training, offline continual learning on updated snapshots, chronological validation/testing, persistence baselines and forecast calibration.
 - **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
 - **Automated experiment sifting** — global validation price MAE ranking against persistence, interactive top 25%, 50% or 75% retention and confirmed pruning of weaker offline runs.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
@@ -308,7 +308,7 @@ python main.py --config run01 --from-scratch --epochs 3 --warmup-epochs 1 --exp-
 | Load saved model | `python main.py --load --model-id MODEL_ID` |
 | Continue training | `python main.py --resume --model-id MODEL_ID --epochs 20` |
 
-Exact model IDs select saved configurations unless explicitly overridden; incompatible changes are rejected. Offline resume creates a child experiment, restoring the latest committed epoch when available; --epochs specifies additional epochs, even when fewer than the original warmup duration; the saved warmup setting is retained. Keep the original dataset and model artifacts. Use fresh training for changed objectives or updated data.
+Exact model IDs select saved configurations unless explicitly overridden; incompatible changes are rejected. Offline resume creates a child experiment, restoring the latest committed epoch when available; --epochs specifies additional epochs, even when fewer than the original warmup duration; the saved warmup setting is retained. Keep the original dataset and model artifacts. Use fresh training for changed objectives. Interactive resume offers fine-tuning on updated data.
 
 ### 3.5. Loss functions and optimization
 
@@ -689,6 +689,19 @@ Native child crashes are marked interrupted when observed by the parent.
 Legacy suites without durable state, missing or invalid checkpoints, and children
 still marked running are rejected rather than guessed or silently restarted.
 Individual resume retains its existing checkpoint and optimizer semantics.
+
+### Offline continual learning (V9.5)
+
+Both `--resume` and `--suite-resume` ask once in an interactive terminal:
+
+```text
+Fine-tune model(s) on latest available data? (y/N):
+```
+
+Enter or N (also the noninteractive default) retains strict original dataset fingerprint verification and existing recovery behavior. Y updates the latest available historical dataset using the existing updater, prepares the configured historical window, and starts a new training phase from the parent latest checkpoint (legacy best if necessary). Feature and target scalers are preserved, while optimizer, LR schedule, callback counters, best checkpoint and epoch history restart. The requested epoch budget must exceed warmup. Parent artifacts remain unchanged; the new child records both dataset hashes. An unchanged snapshot is allowed with a warning. Explicit `--data` selects the update source for individual fine-tuning.
+
+Suite fine-tuning requires a matching original plan and completed models for all cases. It updates data once, pins one new snapshot, and creates a separate suite report with a printed unique name and parent lineage. Each model fine-tunes for its configured suite epoch budget. To recover an interrupted fine-tuning suite, repeat the original suite command using the printed new `--exp-name` and answer N; completed cases are skipped and unfinished children continue on the new pinned snapshot. No additional CLI options are required. Updated windows may overlap prior training or validation; these are adaptation metrics, not independent prospective evidence. The updater retains its existing buffer and provider behavior.
+
 
 
 ### Automated experiment sifting (MAE analysis)

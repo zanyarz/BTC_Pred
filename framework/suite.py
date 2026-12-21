@@ -2,6 +2,8 @@
 """Sequential validation-only experiments on one pinned dataset."""
 
 import itertools
+from dataclasses import replace
+from uuid import uuid4
 import re
 import fcntl
 from contextlib import contextmanager
@@ -152,7 +154,7 @@ def profile_cases(profiles):
                 args.suite_losses or [cfg.loss])]
 
 
-def run_suite(args, cfg, run, profiles=None):
+def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, parents=None):
     multi = profiles is not None
     profiles = profiles if multi else [(args, cfg)]
     cases = profile_cases(profiles)
@@ -179,6 +181,31 @@ def run_suite(args, cfg, run, profiles=None):
         'resume_version': 1,
     }
     plan = json.loads(json.dumps(plan, default=str))
+    if fine_tune:
+        # Lock the original report without changing its status or results.
+        try:
+            with run.file('lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if read(run.file('suite_plan.json')) != plan:
+                    raise ValueError('Suite plan differs from original')
+                old_state = read(run.file('suite_state.json'))
+                if len(old_state) != len(cases) or any(not e.get('row') for e in old_state):
+                    raise ValueError('Fine-tuning requires a completed model for every suite case; resume normally first')
+                root = Path(args.experiment_dir).resolve()
+                parents = [e['row']['model_id'] for e in old_state]
+                for parent in parents:
+                    if Path(parent).name != parent or read(root / parent / 'status.json')['status'] != 'completed' or read(root / parent / 'data_source.json')['sha256'] != sha:
+                        raise ValueError('Invalid original suite model')
+                updated = refresh()
+                new_cfg = replace(cfg, data_path=updated)
+                new_profiles = [(a, replace(c, data_path=updated)) for a,c in profiles] if multi else None
+                name = run.id.removeprefix('suite_')[:40] + '_ft_' + uuid4().hex[:12]
+                print(f'Fine-tuning suite name: {name}; use this --exp-name for recovery (answer N).')
+                with SuiteReport(root, name) as child_report:
+                    child_report.save('fine_tune_info.json', {'parent_suite':run.id, 'parents':parents})
+                    return run_suite(args, new_cfg, child_report, profiles=new_profiles, parents=parents)
+        finally:
+            close_logger(run.logger)
     if run.resume:
         if read(run.file('suite_plan.json')) != plan:
             raise ValueError('Suite plan differs from original or legacy suite lacks recovery metadata')
@@ -194,7 +221,7 @@ def run_suite(args, cfg, run, profiles=None):
         if len(state) != len(cases):
             raise ValueError('Suite state does not match plan')
     else:
-        state = [{} for _ in cases]
+        state = [{"fine_tune_parent": parents[i]} if parents else {} for i in range(len(cases))]
         run.save('suite_state.json', state)
 
     def persist():
@@ -236,6 +263,9 @@ def run_suite(args, cfg, run, profiles=None):
             receipt_dir = run.file(f'case_{index}_{stage}_{len(attempts)}')
             attempts.append(str(receipt_dir))
             persist()
+            if stage == 'training' and entry.get('fine_tune_parent') and '--model-id' in flags and flags[flags.index('--model-id')+1] == entry['fine_tune_parent']:
+                receipt_dir.mkdir(parents=True, exist_ok=True)
+                (receipt_dir / 'fine_tune.json').write_text(json.dumps({'parent':entry['fine_tune_parent'], 'sha256':sha}))
             return invoke(flags, expected_root, receipt_dir)
 
         def previous(stage, expected_root):
@@ -311,7 +341,10 @@ def run_suite(args, cfg, run, profiles=None):
         try:
             model = previous('training', root)
             if model is None:
-                model = launch(common + ['--exp-name', label, '--from-scratch'], root, 'training')
+                if entry.get('fine_tune_parent'):
+                    model = launch(common + ['--exp-name', label, '--resume', '--model-id', entry['fine_tune_parent']], root, 'training')
+                else:
+                    model = launch(common + ['--exp-name', label, '--from-scratch'], root, 'training')
             elif read(model / 'status.json')['status'] != 'completed':
                 if read(model / 'status.json')['status'] == 'running':
                     raise ValueError('Child still marked running; verify it has stopped before recovery')

@@ -447,6 +447,27 @@ if __name__ == '__main__':
     if args.calibrate and args.evaluate != "validation": p.error("Calibration requires --evaluate validation")
     if not 2 <= args.calibration_minimum <= args.calibration_window: p.error("Invalid calibration window/minimum")
     explicit_data = args.data is not None
+    fine_tune = False
+    if args.resume or args.suite_resume:
+        if args.suite_child_receipt:
+            # Private suite receipt protocol: never prompt or update in a child.
+            marker = args.suite_child_receipt.parent / 'fine_tune.json'
+            if marker.exists():
+                from framework.registry import read, digest
+                request = read(marker)
+                if not args.resume or args.model_id != request['parent'] or not explicit_data or digest(args.data) != request['sha256']:
+                    p.error('Invalid suite fine-tuning request')
+                fine_tune = True
+        elif sys.stdin.isatty():
+            fine_tune = input('Fine-tune model(s) on latest available data? (y/N): ').strip().lower() == 'y'
+
+    def refresh_snapshot(source):
+        from framework.experiment import Experiment
+        from framework.data_updater import update_dataset
+        if args.buffer_minutes < 0:
+            p.error('Buffer must be nonnegative')
+        with Experiment(replace(profile, data_path=source), False, args.experiment_dir, exp_name='fine_tune_update') as update:
+            return update_dataset(source, update, args.buffer_minutes).resolve()
     if args.suite_resume:
         from framework.suite import SuiteReport
         from framework.registry import read
@@ -499,8 +520,12 @@ if __name__ == '__main__':
                     profiles.append((child_args, effective_config(child_args, selected_profile).validate_fresh_training()))
             except (OSError, ValueError) as exc:
                 p.error(str(exc))
-        with report as run:
-            run_suite(args,cfg,run,profiles=profiles)
+        if fine_tune:
+            run_suite(args, cfg, report, profiles=profiles, fine_tune=True,
+                      refresh=lambda: refresh_snapshot(latest_dataset(Config().data_path)))
+        else:
+            with report as run:
+                run_suite(args,cfg,run,profiles=profiles)
         sys.exit(0)
     from framework.registry import discover, read, manifest
     parent=None
@@ -543,8 +568,14 @@ if __name__ == '__main__':
     if args.train and parent is None:
         try: cfg.validate_fresh_training()
         except ValueError as exc: p.error(str(exc))
-    if parent is not None and not explicit_data and not args.live:
+    if parent is not None and not explicit_data and not args.live and not fine_tune:
         cfg = replace(cfg, data_path=model_dataset(parent))
+    if fine_tune:
+        if parent is None or not args.resume:
+            p.error('Fine-tuning requires a parent model')
+        cfg.validate_fresh_training()
+        if not args.suite_child_receipt:
+            cfg = replace(cfg, data_path=refresh_snapshot(args.data if explicit_data else latest_dataset(Config().data_path)))
     print(f"Dataset: {cfg.data_path}")
     if args.load:
         from framework.model import get_builder
@@ -616,9 +647,15 @@ if __name__ == '__main__':
             write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))
         fingerprint = run.fingerprint()
         if parent is not None:
-            if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
+            if not fine_tune and read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
                 raise ValueError('Resume requires identical dataset content; use --from-scratch for changed data')
             run.save('parent_model.json', {'experiment':str(parent.resolve())})
+            if fine_tune:
+                old_sha = read(parent/'data_source.json')['sha256']
+                new_sha = read(run.path/'data_source.json')['sha256']
+                run.save('fine_tune_info.json', {'parent':parent.name, 'parent_sha256':old_sha, 'sha256':new_sha})
+                if old_sha == new_sha:
+                    run.logger.warning('Fine-tuning snapshot is unchanged')
         run.logger.info('Loading dataset')
         df = load_data(cfg.data_path, cfg.historical_days)
         stat = cfg.data_path.stat()
@@ -638,7 +675,10 @@ if __name__ == '__main__':
 
             if args.train:
                 from framework.trainer import train_model
-                train_model(parts, cfg, run, parent)
+                if fine_tune:
+                    train_model(parts, cfg, run, parent, fine_tune=True)
+                else:
+                    train_model(parts, cfg, run, parent)
                 manifest(run)
 
     if args.suite_child_receipt:

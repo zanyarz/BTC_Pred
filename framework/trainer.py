@@ -15,8 +15,10 @@ def assert_finite_checkpoint(model):
             raise FloatingPointError(f'Nonfinite checkpoint variable: {variable.name}')
 
 
-def train_model(parts, cfg, run, parent=None):
-    if parent is None:
+def train_model(parts, cfg, run, parent=None, fine_tune=False):
+    if fine_tune and parent is None:
+        raise ValueError("Fine-tuning requires a parent")
+    if parent is None or fine_tune:
         cfg.validate_fresh_training()
     keras.utils.set_random_seed(cfg.seed)
     tr, va = parts['train'], parts['validation']
@@ -62,6 +64,13 @@ def train_model(parts, cfg, run, parent=None):
             assert_finite_checkpoint(model)
             if int(model.optimizer.iterations.numpy()) != state['optimizer_iterations'] or not np.isclose(float(model.optimizer.learning_rate.numpy()),state['learning_rate'],rtol=1e-6,atol=0):
                 raise ValueError('Restored optimizer state does not match checkpoint metadata')
+    if fine_tune:
+        from framework.model import make_optimizer
+        from framework.losses import get_loss
+        assert_finite_checkpoint(model)
+        model.compile(optimizer=make_optimizer(cfg), loss=get_loss(cfg.loss), metrics=['mae'])
+        # New validation cohort: do not inherit historical metrics or callbacks.
+        state, legacy = None, False
     model.summary(print_fn=run.logger.info)
     run.save('training_environment.json', {'tensorflow':tf.__version__, 'keras':getattr(keras,'__version__','unknown'), 'devices':[str(d) for d in tf.config.list_physical_devices()]})
     class EpochLog(keras.callbacks.Callback):
@@ -89,7 +98,7 @@ def train_model(parts, cfg, run, parent=None):
     best_epoch = 0
     inherited = None
     schedule_epochs = cfg.epochs
-    if parent is not None:
+    if parent is not None and not fine_tune:
         if legacy:
             summary = read(parent/'training_summary.json')
             offset = best_epoch = int(summary['best_epoch'])
@@ -159,7 +168,7 @@ def train_model(parts, cfg, run, parent=None):
                 'optimizer_iterations':int(self.model.optimizer.iterations.numpy()),
                 'early_stopping':callback_state(stopping),'plateau':callback_state(plateau) if plateau else {},
                 'sha256':{n:digest(run.path/n) for n in ('latest.keras','best.keras','training_history.csv')}})
-    callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + lr_callbacks + [GlobalCSV(str(run.path/'training_history.csv'),append=parent is not None), best, stopping, Latest(), keras.callbacks.TerminateOnNaN()]
+    callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + lr_callbacks + [GlobalCSV(str(run.path/'training_history.csv'),append=parent is not None and not fine_tune), best, stopping, Latest(), keras.callbacks.TerminateOnNaN()]
     history = model.fit(tr.X, train_target, validation_data=(va.X, val_target), epochs=cfg.epochs,
         batch_size=cfg.batch_size, shuffle=cfg.shuffle, callbacks=callbacks, verbose=1)
     import pandas as pd
