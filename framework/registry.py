@@ -4,6 +4,8 @@ import json
 import math
 from pathlib import Path
 
+SUITE_REPORT_DIR = "_suites"
+
 KEYS = ('feature_set','target','normalization','horizon','heads','key_dim','blocks','ff_dim','activation','activation_res','historical_days','train_fraction','validation_fraction')
 
 def read(path):
@@ -17,6 +19,7 @@ def discover(root, cfg):
     found=[]
     for path in sorted(Path(root).glob('*/model.keras'), reverse=True):
         folder=path.parent
+        if folder.name == SUITE_REPORT_DIR: continue
         try:
             config=read(folder/'config.json')
             if read(folder/'status.json')['status']!='completed': continue

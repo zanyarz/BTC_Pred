@@ -120,6 +120,20 @@ def append_command_history():
 if __name__ == '__main__':
     append_command_history()
     p = argparse.ArgumentParser(description='V8.6 BTC OHLCV research framework')
+    p.add_argument('--live-adaptive', action='store_true')
+    p.add_argument('--live-online-adaptive', action='store_true')
+    p.add_argument('--live-ensemble-adaptive', action='store_true')
+    p.add_argument('--rl-resume')
+    p.add_argument('--trading-policy', action='store_true')
+    p.add_argument('--rl-alpha', type=float, default=.1)
+    p.add_argument('--rl-epsilon', type=float, default=.1)
+    p.add_argument('--rl-cap', type=float, default=.002)
+    p.add_argument('--rl-trade-minutes', type=int, default=60)
+    p.add_argument('--rl-episodes', type=int, default=20)
+    p.add_argument('--rl-fee-bps', type=float, default=5.)
+    p.add_argument('--rl-slippage-bps', type=float, default=2.)
+    p.add_argument('--rl-funding-bps', type=float, default=1.)
+    p.add_argument('--rl-drawdown-limit', type=float, default=.1)
     p.add_argument('--live-online', action='store_true')
     p.add_argument('--live-ensemble-online', action='store_true')
     p.add_argument('--online-method', choices=('incremental','epoch'), default='incremental')
@@ -143,6 +157,7 @@ if __name__ == '__main__':
     p.add_argument('--activation', choices=ACTIVATIONS, default=Config().activation, help='Dense activation (swish = SiLU)')
     p.add_argument('--activation-res', choices=ACTIVATIONS, default=Config().activation_res, help='Residual branch activation')
     p.add_argument('--exp-name', help='Optional custom experiment label; unique timestamp and ID retained')
+    p.add_argument('--suite-child-receipt', type=Path, help=argparse.SUPPRESS)
     p.add_argument('--experiment-dir', type=Path, default=Path(__file__).resolve().parent / 'experiments')
     p.add_argument('--train', action='store_true')
     p.add_argument('--epochs', type=int, default=Config().epochs)
@@ -201,6 +216,27 @@ if __name__ == '__main__':
     except (OSError, ValueError) as exc:
         p.error(str(exc))
     args = p.parse_args()
+    args.rl_settings=None
+    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume)]
+    if sum(modes)>1: p.error('Choose one RL operation')
+    if any(modes) and any((args.live,args.live_online,args.live_ensemble,args.live_ensemble_online,args.online_resume,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)): p.error('RL is a separate operation')
+    if any(modes[:3]):
+        args.rl_settings=dict(seed=args.seed,alpha=args.rl_alpha,epsilon=args.rl_epsilon,cap=args.rl_cap)
+        from framework.rl_agent import ForecastPolicy
+        try: ForecastPolicy(**args.rl_settings)
+        except ValueError as exc: p.error(str(exc))
+        args.live=args.live_adaptive; args.live_online=args.live_online_adaptive; args.live_ensemble_online=args.live_ensemble_adaptive
+    if args.rl_resume:
+        from framework.experiment_resolver import resolve
+        from framework.registry import read
+        try:
+            folder=resolve(args.experiment_dir,args.rl_resume)
+            if (folder/'online_config.json').exists():
+                args.rl_settings=read(folder/'online_config.json')['rl_settings']; args.online_resume=folder.name
+            else:
+                args.rl_settings=read(folder/'live_state.json')['rl_settings']; args.live=True; args.live_resume=folder.name
+        except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
+
     if not args.suite and any((args.suite_features, args.suite_normalizations, args.suite_seeds, args.suite_losses, args.suite_calibrate)):
         p.error("Suite options require --suite")
     if args.suite and any((args.update_data, args.live_ensemble, args.live_online, args.live_ensemble_online, args.online_resume, args.live_resume)):
@@ -210,7 +246,9 @@ if __name__ == '__main__':
     try:
         if args.model_id: args.model_id=resolve(args.experiment_dir,args.model_id,'model.keras').name
         if args.ensemble_models: args.ensemble_models=[resolve(args.experiment_dir,i,'model.keras').name for i in args.ensemble_models]
-        if args.online_resume: restore_online(args,explicit)
+        if args.online_resume:
+            saved_online=restore_online(args,explicit)
+            if saved_online.get('rl_settings') and not args.rl_settings: p.error('Use --rl-resume for adaptive sessions')
         if args.live_resume: args.live_resume=resolve(args.experiment_dir,args.live_resume,'live_state.json').name
     except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
     from framework.experiment import Experiment
@@ -225,6 +263,12 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             print()
             sys.exit(0)
+    if args.trading_policy:
+        from framework.trading_policy import run_trading_policy
+        path=args.data or latest_dataset(Config().data_path)
+        with Experiment(replace(profile,data_path=path,historical_days=args.days or None),False,args.experiment_dir,exp_name=args.exp_name or 'trading_policy') as run:
+            run.fingerprint(); run_trading_policy(load_data(path,args.days or None),run,args)
+        sys.exit(0)
     if args.live_online or args.live_ensemble_online:
         if 'loss' in explicit: print('Note: --loss does not override saved expert losses in online mode.', file=sys.stderr)
         import math
@@ -239,6 +283,9 @@ if __name__ == '__main__':
         from framework.online_learning import choose_scope
         from framework.live_online import run_live_online
         from framework.live_ensemble_online import run_live_ensemble_online
+        if args.rl_settings:
+            from framework.live_online_adaptive import run_live_online_adaptive as run_live_online
+            from framework.live_ensemble_adaptive import run_live_ensemble_adaptive as run_live_ensemble_online
         try:
             experts=discover_experts(args.experiment_dir)
             if args.live_ensemble_online:
@@ -288,6 +335,7 @@ if __name__ == '__main__':
         from framework.registry import read
         if Path(args.live_resume).name != args.live_resume: p.error("Expected experiment ID")
         recovery=read(args.experiment_dir/args.live_resume/"live_state.json")
+        if recovery.get("rl_settings") and not args.rl_settings: p.error("Use --rl-resume for adaptive sessions")
         if args.model_id and args.model_id != recovery["identity"]["model_id"]: p.error("Recovery model mismatch")
         args.model_id=recovery["identity"]["model_id"]
         args.calibration_window=recovery["identity"]["window"]
@@ -321,8 +369,8 @@ if __name__ == '__main__':
     if args.suite:
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
         from framework.experiment import Experiment
-        from framework.suite import run_suite
-        with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name) as run:
+        from framework.suite import run_suite, SuiteReport
+        with SuiteReport(args.experiment_dir, args.exp_name) as run:
             run_suite(args,cfg,run)
         sys.exit(0)
     from framework.registry import discover, read, manifest
@@ -377,6 +425,8 @@ if __name__ == '__main__':
         if args.live:
             from framework.experiment import Experiment
             from framework.live import run_live
+            if args.rl_settings:
+                from framework.live_adaptive import run_live_adaptive as run_live
             from framework.registry import digest
             identity=dict(model_id=parent.name, model_sha256=digest(parent/"model.keras"), preprocessing_sha256=digest(parent/"preprocessing.json"), scaling_sha256=digest(parent/"target_scaling.json"), horizon=cfg.horizon, window=args.calibration_window, minimum=args.calibration_minimum)
             if recovery and recovery["identity"] != identity: p.error("Recovery identity mismatch")
@@ -384,7 +434,7 @@ if __name__ == '__main__':
                 with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name) as run:
                     run.save('parent_model.json',{'experiment':str(parent.resolve())})
                     run.save('preprocessing.json',meta); run.save('target_scaling.json',scaling)
-                    run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume)
+                    run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume,rl_settings=args.rl_settings)
             except KeyboardInterrupt:
                 print("Live session stopped. Checkpoint saved.")
                 sys.exit(130)
@@ -392,7 +442,7 @@ if __name__ == '__main__':
             from framework.experiment import Experiment
             from framework.dataset import prepare_dataset
             from framework.evaluator import evaluate
-            with Experiment(cfg, True, args.experiment_dir, exp_name=args.exp_name) as run:
+            with Experiment(cfg, True, parent / "evaluations" / args.evaluate, exp_name=args.exp_name) as run:
                 fingerprint=run.fingerprint()
                 if read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:
                     raise ValueError('Evaluation requires identical original dataset content')
@@ -415,6 +465,8 @@ if __name__ == '__main__':
                 from framework.dashboard import save_dashboard
                 save_dashboard(run.path)
                 dashboard_path=run.path.resolve()
+            if args.suite_child_receipt:
+                args.suite_child_receipt.write_text(str(dashboard_path), encoding="utf-8")
             if args.plot:
                 import subprocess, os
                 env=os.environ.copy(); env.pop("MPLBACKEND",None)
@@ -452,3 +504,6 @@ if __name__ == '__main__':
                 from framework.trainer import train_model
                 train_model(parts, cfg, run, parent)
                 manifest(run)
+
+    if args.suite_child_receipt:
+        args.suite_child_receipt.write_text(str(run.path.resolve()), encoding="utf-8")

@@ -12,6 +12,12 @@ class ResolverTests(unittest.TestCase):
             with self.assertRaises(ValueError): resolve(root,'12345678','online_latest.json')
             (root/'other_12345678').mkdir()
             with self.assertRaisesRegex(ValueError,'Ambiguous'): resolve(root,'12345678')
+    def test_reserved_suite_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); folder=root/"_suites"; folder.mkdir()
+            (folder/"model.keras").touch()
+            for ref in (folder.name, str(folder), "suites"):
+                with self.assertRaises(ValueError): resolve(root,ref)
     def test_restore(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); model=root/'model_abcd1234'; model.mkdir(); (model/'model.keras').touch(); (model/'config.json').write_text(json.dumps({'historical_days':7}))

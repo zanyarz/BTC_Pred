@@ -419,7 +419,7 @@ def fetch_developing(session):
     return f
 
 
-def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,identity=None,recovery=None,previous=None):
+def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,identity=None,recovery=None,previous=None,rl_settings=None):
     """Experimental rolling forecasts from developing OHLCV, causal dollar bias correction."""
     engine=Engine(model,cfg,meta,scaling,window,minimum)
     scored=deque(maxlen=300); observations=deque(maxlen=300); count=total=expired=0; sums=np.zeros(4)
@@ -427,6 +427,10 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
         if recovery.get('live_mode')!='rolling_partial_dollar_bias_v1': raise ValueError('Start a new live session: previous calibration checkpoints are incompatible')
         scored,count,total,sums=restore(engine,recovery,identity)
         observations.extend(recovery.get('observations',[])); expired=recovery.get('expired',0)
+    policy=None
+    if rl_settings:
+        from framework.rl_agent import ForecastPolicy
+        policy=ForecastPolicy(**rl_settings,state=recovery.get("rl_agent") if recovery else None)
     initial=count
     analytics = ask_analytics(plot)
     provider, provider_url, provider_path = ask_price_api(load_price_apis(), plot, recovery.get('chart_provider', 'Coinbase') if recovery else None)
@@ -441,6 +445,7 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
     def checkpoint():
         state=snapshot(engine,scored,count,total,sums,identity)
         state.update(live_mode='rolling_partial_dollar_bias_v1',observations=list(observations),expired=expired,chart_provider=provider)
+        if policy: state.update(rl_settings=rl_settings,rl_agent=policy.agent.dump())
         run.save('live_state.json',state)
         run.save('live_summary.json',dict(issued=count,matured=total,expired=expired,pending=len(engine.pending),mae=dict(zip(('raw','bias','affine','persistence'),(sums/total).tolist())) if total else None,recent_diagnostics=diagnostics(scored)))
     if plot:
@@ -482,12 +487,14 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
                     r=engine.pending.pop(target)
                     if issue-target>max(2*poll,10): expired+=1; continue
                     r=dict(r,actual=price,actual_utc=issue,match_delay_seconds=issue-target)
+                    if policy: policy.mature(r,price)
                     engine.history.append(price-r['predicted'])
                     scored.append(r); total+=1
                     sums+=np.abs(np.array([r[k] for k in ('predicted','bias_corrected','affine_corrected','persistence')])-price)
                     append(run.path/'live_scores.csv',r)
                 row=engine.predict(frame,issue=issue)
                 if row:
+                    if policy: policy.issue(row)
                     row['poll_seconds']=poll; count+=1
                     append(run.path/'live_forecasts.csv',row); checkpoint()
                     run.logger.info('Rolling forecast %s -> %s | actual %.2f predicted %.2f | correction %+.2f | corrected %.2f | matured %d',issue,row['target_utc'],price,row['predicted'],row['bias_correction_usd'],row['bias_corrected'],total)

@@ -205,6 +205,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     settings=dict(experts=[e.identity for e in experts],horizon=horizon,method=method,strategy=strategy,online_method=mode,lr=args.online_learning_rate,interval=interval,window=args.calibration_window,minimum=args.calibration_minimum,scope=scope,days=days,version=2)
     policy=options(args); validate(policy)
     settings.update(policy)
+    rl_settings=getattr(args,"rl_settings",None)
+    if rl_settings: settings["rl_settings"]=rl_settings
     fusion=None; fs=None; models=[]; train_fusion=None; saved_models=[]; saved_fusion=None
     def load(path,training):
         with tf.device('/GPU:0' if training and tf.config.list_logical_devices('GPU') else '/CPU:0'):
@@ -239,6 +241,13 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         frame,last=prepare_startup(frame,experts,days,cutoff,attempts=4,logger=run.logger)
         state.update(last=last,trained=[last]*len(experts),epoch=last)
         run.logger.info('Online startup prepared | rows %d | training cursor %d',len(frame),last)
+    forecast_rl=control_rl=None
+    if rl_settings:
+        from framework.rl_agent import ForecastPolicy,Agent,bucket
+        forecast_rl=ForecastPolicy(count=len(experts) if method!='individual' else 0,**rl_settings,state=state.get('forecast_rl'))
+        control_rl=Agent(3,seed=rl_settings['seed'],alpha=rl_settings['alpha'],epsilon=rl_settings['epsilon'],state=state.get('control_rl'))
+        state.setdefault('control_transition',None)
+        state.setdefault('control_errors',[])
     objectives=objective_metadata(experts,method,scope)
     if 'objectives' in state and state['objectives']!=objectives:
         raise ValueError('Recovery objective metadata mismatch')
@@ -263,6 +272,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     steps={id(m):make_incremental_step(m,tf) for m in adaptive if m is not None} if mode=='incremental' else None
     def checkpoint(frame,st):
         st['optimizer_iterations']=iterations()
+        if forecast_rl and st is state:
+            st['forecast_rl']=forecast_rl.agent.dump(); st['control_rl']=control_rl.dump()
         commit(run,frame,[SimpleNamespace(model=m) for m in saved_models],saved_fusion,st)
     run.save('online_config.json',settings); checkpoint(frame,state)
     worker=TrainingWorker(); session=requests.Session(); fig=None; initial=state['issued']; scored=[]; observations=[]; failed=False; submitted_at=None; deferred_candle=False; missed_cycles=0
@@ -281,6 +292,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         for i,(m,has_data) in enumerate(zip(adaptive,active)):
             if m is not None and has_data:
                 lr=advance(st['lr_states'][i],st['lr_scores'][i],args.online_learning_rate,policy)
+                if control_rl: lr=min(args.online_learning_rate,lr*st['rl_lr_multiplier'])
+                if control_rl: st['lr_states'][i]['lr']=lr
                 m.optimizer.learning_rate.assign(lr)
                 run.logger.info('Online LR | model %d | generation %d | %s | %.9g',i,st['generation'],policy['online_lr_scheduler'],lr)
         weights=train_generation(models,train_fusion,batches,rows,mode,[e.cfg.batch_size for e in experts],run.logger,steps)
@@ -301,6 +314,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 for m,w in zip([e.model for e in experts]+[fusion],weights):
                     if w is not None: m.set_weights(w)
                 for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
+                if control_rl: state['control_transition']=st['control_transition']
                 run.logger.info('Published generation %d | training/checkpoint %.3fs | submission-to-publication %.3fs',state['generation'],duration,time.monotonic()-submitted_at)
             issued_before=state['issued']
             try:
@@ -352,6 +366,13 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     st['epoch']=state['last']; st['generation']+=1
                     if any(m is not None and len(y) for m,(_,y) in zip(models,batches)) or (train_fusion is not None and rows):
                         run.logger.info('Submitting generation %d | expert samples %s | fusion samples %d',st['generation'],[len(y) if m is not None else 0 for m,(_,y) in zip(models,batches)],len(rows) if train_fusion is not None else 0)
+                        if control_rl:
+                            errors=state['control_errors']; context=str(bucket(float(np.mean(errors)) if errors else 0.))
+                            action=control_rl.choose(context)
+                            state['control_errors']=[]
+                            st['rl_lr_multiplier']=[1.,.5,.25][action]
+                            st['control_transition']=[context,action]; st['control_errors']=[]
+                            st['forecast_rl']=copy.deepcopy(forecast_rl.agent.dump()); st['control_rl']=copy.deepcopy(control_rl.dump())
                         submitted_at=time.monotonic()
                         worker.submit(work,batches,rows,frame.copy(),st)
                 live=fetch_developing(session)
@@ -364,6 +385,12 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 for r in state['pending']:
                     if r['target_utc']>issue: remaining.append(r); continue
                     if issue-r['target_utc']<=10:
+                        if forecast_rl:
+                            forecast_rl.mature(r,current)
+                            error=abs(r['rl_baseline']-current)/r['current']
+                            state['control_errors']=(state['control_errors']+[error])[-300:]
+                            if r.get('rl_control') is not None:
+                                context,action=r['rl_control']; control_rl.update(context,action,-error*1000,str(bucket(error)))
                         r=dict(r,actual=current,actual_utc=issue); observe(state['lr_scores'][-1],r['predicted'],current,r['current']) if train_fusion is not None else None; scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
                 state['pending']=remaining
                 remaining=[]
@@ -384,6 +411,9 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 if not np.isfinite([p,*prices]).all() or min(p,*prices)<=0: raise ValueError('Invalid prediction')
                 correction=float(np.mean(state['history'])) if len(state['history'])>=args.calibration_minimum else 0.
                 row=dict(issue_utc=issue,target_utc=issue+60*horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,expert_prices=json.dumps(prices),generation=state['generation'])
+                if forecast_rl:
+                    forecast_rl.issue(row,prices if method!='individual' else (),[e.cfg.horizon for e in experts] if method!='individual' else (),horizon)
+                    row['rl_control']=state['control_transition']
                 if time.time()<row['target_utc']:
                     state['pending'].append(row); state['issued']+=1; append(run.path/'live_forecasts.csv',row)
                     for e,v in zip(experts,prices): state['expert_pending'].append(dict(model_id=e.id,issue_utc=issue,target_utc=issue+60*e.cfg.horizon,current=current,predicted=v,generation=state['generation']))
@@ -423,5 +453,6 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             if result is not None:
                 _,st,_=result
                 for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
+                if control_rl: state['control_transition']=st['control_transition']
             if not failed: checkpoint(frame,state)
         if fig is not None: plt.close(fig)

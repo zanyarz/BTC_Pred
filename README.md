@@ -286,9 +286,9 @@ python main.py --config run01 --suite --suite-features relative_price extended_p
 
 Checkpoint selection, early stopping and plateau LR scheduling default to `val_mae` (scaled target MAE), independently of the training loss. All three accept `val_loss`, `val_mae`, and `val_price_mae` (USD MAE reconstructed from validation predictions for every target type). Price MAE is logged every epoch and requires an additional validation inference pass. The saved `model.keras` is reloaded from the best checkpoint. On resume the parent model is re-evaluated on the same validation data and retained unless a new epoch improves the selected checkpoint metric. Global epoch counts are recorded; older parent summaries without global counts use their recorded session count. Resume continues from the parent's best model and optimizer, with a new session learning-rate schedule and patience counters (not exact interruption recovery). Early stopping uses the parent score as a baseline. If a monitor changes, only the retained parent model and new epochs can be compared, not discarded historical weights. Existing models are not modified. Suites forward all three monitors. `lr_monitor` affects plateau only.
 
-The suite trains one fresh model per unique Cartesian combination (16 in the second example). Omitted dimensions inherit the effective configuration, including `--loss` when `--suite-losses` is absent. Explicit suite dimensions appear in child experiment labels (for example `run02_loss_huber`). Each child is evaluated on validation data, and results are ranked by common USD MAE, not by training loss. The graphical Command Builder accepts space-separated loss identifiers and shows the model count; the Command Center includes ready-to-run examples. Suite options require `--suite`.
+The suite trains one fresh model per unique Cartesian combination (16 in the full-grid example). Omitted dimensions inherit the effective configuration, including `--loss` when `--suite-losses` is absent. Explicit suite dimensions appear in child experiment labels (for example `run02_loss_huber`). Each child is evaluated on validation data, and results are ranked by common USD MAE, not by training loss. The graphical Command Builder accepts space-separated loss identifiers and shows the model count; the Command Center includes ready-to-run examples. Suite options require `--suite`.
 
-Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Interrupted suites do not automatically resume. Avoid concurrent experiments during a suite.
+Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Interrupted suites do not automatically resume. Suite reports are stored as uniquely prefixed `suite_*` files in the reserved `experiments/_suites/` directory (or under the configured experiment root). No per-suite directory is created. Model discovery and experiment resolution exclude this reserved directory. Each trained model occupies one top-level experiment folder; validation and test evaluations are stored in `experiments/MODEL_ID/evaluations/SPLIT/EVALUATION_ID/`. Suite children return explicit result paths, so concurrent runs cannot be confused by directory scanning. Concurrent training still shares hardware and requires an unchanged dataset. Existing folders are not migrated.
 
 ### 3.7. Evaluate and visualize
 
@@ -533,3 +533,19 @@ Additional operation flags:
 | `--manual`, `--help` | Command Center and CLI reference |
 
 Use `python main.py --help` for the authoritative parser options. The examples above were reconciled with the supplied V8.4 source archive, loss patches, environment v2 package and initial downloader. Runtime behavior on the final local checkout still requires the verification described in Section 6.
+
+## Experimental RL phase (initial implementation)
+
+These opt-in modes preserve the original live modes and model files. No exchange orders are sent.
+
+```bash
+python main.py --live-adaptive --model-id EXPERIMENT_ID
+python main.py --live-online-adaptive --model-id EXPERIMENT_ID
+python main.py --live-ensemble-adaptive --ensemble-method mean
+python main.py --rl-resume EXPERIMENT_ID
+python main.py --trading-policy --days 30 --rl-trade-minutes 60 --rl-episodes 20
+```
+
+The command builder exposes these through **Command center preset**. CLI/YAML settings: `rl_alpha`, `rl_epsilon`, `rl_cap` (fraction of current price, max .02), `rl_trade_minutes`, `rl_episodes`, `rl_fee_bps`, `rl_slippage_bps`, `rl_funding_bps`, `rl_drawdown_limit`. CLI uses hyphens. The forecast agent is a delayed contextual bandit (baseline or bounded +/- correction, plus individual expert selection for ensembles). It logs baseline, action and adjusted prediction in existing forecast/score CSVs. Online controller uses delayed tabular Q updates from the raw forecast error and chooses learning-rate multipliers 1, .5, .25, capped at configured online learning rate. This is an experimental credit assignment approximation, not a proven optimal controller. Online snapshots contain policy and RNG state; crash recovery rolls back to last committed generation, as in existing online mode. Live recovery uses live_state.json. Existing scheduler and loss configuration remain in effect.
+
+Trading policy uses a separate tabular Q agent with previous completed bar return and current position, actions flat/long/short, fixed 1x exposure, chronological 80/20 train/test split, fixed fee/slippage/funding assumptions and a drawdown stop checked at bar boundaries. It writes trading_policy.json, trading_scores.csv and trading_summary.json with flat/long/short baselines. This is a simplified close-to-close simulation, not a perpetual exchange fill/liquidation model. Funding is a configurable cost proxy, not historical funding. No supervised forecast inputs, paper/live trading, trading resume, offline forecast-agent replay, continuous ensemble weights, PPO/SAC, or dedicated RL suites yet. No claim of profitability. Existing live plots display the adjusted prediction; raw baseline is in CSV. Test on Mac before relying on any adaptive mode.

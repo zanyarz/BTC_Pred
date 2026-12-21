@@ -2,13 +2,48 @@
 """Sequential validation-only experiments on one pinned dataset."""
 
 import itertools
+import json
+import uuid
+from framework.experiment import experiment_slug, utc
+from framework.logger import create_logger, close_logger
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pandas as pd
 
-from framework.registry import read, digest
+from framework.registry import read, digest, SUITE_REPORT_DIR
+
+
+class SuiteReport:
+    """Uniquely prefixed reports in one reserved directory."""
+    def __init__(self, root, name=None):
+        self.path = Path(root) / SUITE_REPORT_DIR
+        self.path.mkdir(parents=True, exist_ok=True)
+        self.id = 'suite_' + (experiment_slug(name) or 'run') + '_' + uuid.uuid4().hex
+        self.logger = create_logger(self.file('experiment.log'), self.id)
+
+    def file(self, name):
+        return self.path / (self.id + '_' + name)
+
+    def save(self, name, data):
+        path = self.file(name)
+        tmp = path.with_suffix(path.suffix + '.tmp')
+        tmp.write_text(json.dumps(data, indent=2, default=str, allow_nan=False) + '\n', encoding='utf-8')
+        tmp.replace(path)
+
+    def __enter__(self):
+        self.save('status.json', {'status': 'running', 'started_utc': utc()})
+        self.logger.info('Suite report prefix: %s', self.path / self.id)
+        return self
+
+    def __exit__(self, typ, value, tb):
+        try:
+            self.save('status.json', {'status': 'completed' if typ is None else 'interrupted' if issubclass(typ, KeyboardInterrupt) else 'failed', 'finished_utc': utc(), 'error': str(value) if value else None})
+        finally:
+            close_logger(self.logger)
+        return False
 
 
 def grid(features, normalizations, seeds, losses=None):
@@ -41,6 +76,22 @@ def compare(rows):
     return frame.sort_values('mae', kind='stable')
 
 
+def invoke_child(script, flags, expected_root, sha, receipt_root):
+    """Use a private receipt per subprocess; unrelated runs cannot be selected."""
+    with tempfile.TemporaryDirectory(prefix='child_', dir=receipt_root) as tmp:
+        receipt = Path(tmp) / 'result.txt'
+        subprocess.run([sys.executable, str(script), *flags,
+                        '--suite-child-receipt', str(receipt.resolve())], check=True)
+        child = Path(receipt.read_text(encoding='utf-8')).resolve()
+        if child.parent != expected_root.resolve():
+            raise RuntimeError('Child experiment returned an unexpected location')
+        if read(child / 'status.json')['status'] != 'completed':
+            raise RuntimeError('Child experiment did not complete')
+        if read(child / 'data_source.json')['sha256'] != sha:
+            raise RuntimeError('Dataset changed')
+        return child
+
+
 def run_suite(args, cfg, run):
     features = args.suite_features or [cfg.feature_set]
     normalizations = args.suite_normalizations or [cfg.normalization]
@@ -69,32 +120,12 @@ def run_suite(args, cfg, run):
     root = Path(args.experiment_dir).resolve()
     script = Path(__file__).resolve().parents[1] / 'main.py'
 
-    def invoke(flags):
+    root.mkdir(parents=True, exist_ok=True)
+
+    def invoke(flags, expected_root):
         if digest(source) != sha:
             raise RuntimeError('Dataset changed')
-
-        before = set(root.iterdir())
-
-        subprocess.run(
-            [sys.executable, str(script), *flags],
-            check=True,
-        )
-
-        new = [
-            p for p in set(root.iterdir()) - before
-            if (p / 'status.json').exists()
-            and read(p / 'status.json')['status'] == 'completed'
-        ]
-
-        if len(new) != 1:
-            raise RuntimeError(
-                'Expected one completed child experiment; avoid concurrent runs'
-            )
-
-        if read(new[0] / 'data_source.json')['sha256'] != sha:
-            raise RuntimeError('Dataset changed')
-
-        return new[0]
+        return invoke_child(script, flags, expected_root, sha, None)
 
     for f, n, s, loss in cases:
         common = [
@@ -172,7 +203,7 @@ def run_suite(args, cfg, run):
         model = invoke(common + [
             '--exp-name', label,
             '--from-scratch',
-        ])
+        ], root)
 
         ev = invoke(common + [
             '--exp-name', label + '_validation',
@@ -187,7 +218,7 @@ def run_suite(args, cfg, run):
                 str(args.calibration_minimum),
             ]
             if args.suite_calibrate else []
-        ))
+        ), model / "evaluations" / "validation")
 
         m = read(ev / 'evaluation.json')
         p = read(model / 'partitions.json')['validation']
@@ -200,6 +231,7 @@ def run_suite(args, cfg, run):
             'loss': loss,
             'model_id': model.name,
             'evaluation_id': ev.name,
+            'evaluation_path': str(ev.relative_to(root)),
             'first_issue': p['first_issue'],
             'last_target': p['last_target'],
             **{
@@ -227,7 +259,7 @@ def run_suite(args, cfg, run):
         run.save('suite_progress.json', rows)
 
     frame = compare(rows)
-    frame.to_csv(run.path / 'suite_results.csv', index=False)
+    frame.to_csv(run.file('suite_results.csv'), index=False)
 
     import matplotlib
 
@@ -257,6 +289,6 @@ def run_suite(args, cfg, run):
     ax.legend()
 
     fig.tight_layout()
-    fig.savefig(run.path / 'suite_comparison.png', dpi=150)
+    fig.savefig(run.file('suite_comparison.png'), dpi=150)
 
     plt.close(fig)

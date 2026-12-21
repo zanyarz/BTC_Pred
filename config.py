@@ -51,6 +51,15 @@ class Config:
     online_lr_factor: float = 0.5
     online_lr_threshold: float = 0.05
     online_max_lr_ratio: float = 2.0
+    rl_alpha: float = .1
+    rl_epsilon: float = .1
+    rl_cap: float = .002
+    rl_trade_minutes: int = 60
+    rl_episodes: int = 20
+    rl_fee_bps: float = 5.
+    rl_slippage_bps: float = 2.
+    rl_funding_bps: float = 1.
+    rl_drawdown_limit: float = .1
     def __post_init__(self):
         from framework.online_scheduler import options, validate
         validate(options(self))

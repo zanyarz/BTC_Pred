@@ -11,7 +11,7 @@ import time
 from framework.live import (make_features, reconstruct, append, snapshot, diagnostics,
     ask_analytics, ask_price_api, load_price_apis, fetch_chart_price, fetch_developing,
     forecast_chart, draw)
-from framework.registry import read, digest
+from framework.registry import read, digest, SUITE_REPORT_DIR
 
 
 def discover_experts(root):
@@ -20,6 +20,7 @@ def discover_experts(root):
     experts=[]
     for path in sorted(Path(root).glob('*/model.keras')):
         folder=path.parent
+        if folder.name == SUITE_REPORT_DIR: continue
         try:
             if read(folder/'status.json')['status']!='completed': continue
             cfg=SimpleNamespace(**read(folder/'config.json'))

@@ -31,7 +31,7 @@ number,description,command
 30,Run live forecasting using a specific compatible model ID; replace EXPERIMENT_ID.,python main.py --live --model-id EXPERIMENT_ID
 31,Run headless live forecasting and stop after issuing three forecasts (not necessarily matured).,python main.py --days 30 --live --no-live-plot --live-limit 3
 32,Custom live calibration.,python main.py --days 30 --live --calibration-window 120 --calibration-minimum 20
-33,Reopen a saved offline evaluation dashboard without rerunning inference; replace EXPERIMENT_ID with the evaluation run folder name.,python -m framework.dashboard experiments/EXPERIMENT_ID
+33,Reopen a saved offline evaluation dashboard without rerunning inference; replace MODEL_ID and EVALUATION_ID with the saved folder names.,python -m framework.dashboard experiments/MODEL_ID/evaluations/validation/EVALUATION_ID
 34,Recover a previous live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --days 30 --live --live-resume EXPERIMENT_ID
 35,Quick suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0
 36,Calibrated suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-calibrate
@@ -163,3 +163,8 @@ number,description,command
 162,Online ensemble cosine restart LR,python main.py --live-ensemble-online --ensemble-method mean --online-lr-scheduler cosine_restart
 163,Online scheduler from selected YAML profile,python main.py --config run01 --live-online --model-id MODEL_ID
 164,Override profile scheduler with constant,python main.py --config run01 --live-online --model-id MODEL_ID --online-lr-scheduler constant
+165,Adaptive live prediction,python main.py --live-adaptive --model-id EXPERIMENT_ID
+166,Adaptive individual online,python main.py --live-online-adaptive --model-id EXPERIMENT_ID
+167,Adaptive ensemble online,python main.py --live-ensemble-adaptive --ensemble-method mean
+168,Resume adaptive session by ID,python main.py --rl-resume EXPERIMENT_ID
+169,Swing policy historical simulation,python main.py --trading-policy --days 30 --rl-trade-minutes 60

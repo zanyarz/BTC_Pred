@@ -33,3 +33,39 @@ class SuiteTests(unittest.TestCase):
         for flags in (['--suite-losses', 'mse'], ['--suite', '--suite-losses', 'unknown'], ['--suite', '--update-data']):
             result = subprocess.run([sys.executable, str(script), *flags], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_child_receipt_ignores_concurrent_runs(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import json
+        from framework.suite import invoke_child
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def fake(cmd, check):
+                for name in ('expected', 'unrelated'):
+                    child = root / name
+                    child.mkdir()
+                    (child / 'status.json').write_text(json.dumps({'status':'completed'}))
+                    (child / 'data_source.json').write_text(json.dumps({'sha256':'abc'}))
+                Path(cmd[-1]).write_text(str(root / 'expected'))
+            with patch('framework.suite.subprocess.run', side_effect=fake):
+                self.assertEqual(invoke_child('main.py', [], root, 'abc', root), root / 'expected')
+
+    def test_reserved_suite_reports(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from framework.suite import SuiteReport
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'experiments'
+            with SuiteReport(root, 'run01') as first, SuiteReport(root, 'run01') as second:
+                first.save('suite_plan.json', {'cases': 3})
+                second.save('suite_plan.json', {'cases': 2})
+                self.assertNotEqual(first.id, second.id)
+                for i in range(3):
+                    (root / f'model_{i}').mkdir()
+            self.assertEqual(len([p for p in root.iterdir() if p.is_dir() and p.name != "_suites"]), 3)
+            self.assertEqual(len(list((root / "_suites").glob('*_suite_plan.json'))), 2)
+            self.assertFalse(list(root.glob("suite_*")))
+            self.assertFalse(any(p.is_dir() for p in (root / "_suites").iterdir()))
+            self.assertFalse((root.parent / 'suites').exists())
