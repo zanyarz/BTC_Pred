@@ -140,7 +140,7 @@ number,description,command
 139,Resume saved model with original loss,python main.py --resume --model-id EXPERIMENT_ID
 140,Individual online learning with inherited loss,python main.py --live-online --model-id EXPERIMENT_ID --online-method incremental
 141,Mean online ensemble with independently inherited expert losses,python main.py --config run01 --live-ensemble-online --ensemble-method mean --ensemble-strategy architectural --horizon 5 --online-method incremental
-142,Learned online ensemble with independently inherited expert losses and MSE fusion,python main.py --config run01 --live-ensemble-online --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-method incremental --online-scope both
+142,Learned online ensemble with independently inherited expert losses and interactive fusion loss (MSE default),python main.py --config run01 --live-ensemble-online --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-method incremental --online-scope both
 143,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v
 144,Train with Combined linear loss,python main.py --config run01 --from-scratch --loss combined_linear --exp-name combined_linear_test
 145,Train with Huber (delta 0.1) loss,python main.py --config run01 --from-scratch --loss huber --exp-name huber_test
@@ -171,3 +171,10 @@ number,description,command
 170,Deep RL trading with interactive input mode (Hybrid default) and independent DQN profile,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 15 --exp-name deep_rl_v1
 171,Deep RL smoke test with short training,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 5 --deep-rl-episodes 2
 172,Classical trading with 15 minute bars,python main.py --config run01 --trading-policy --rl-trade-minutes 15
+173,Deep RL interactive input mode and trading horizon; Enter defaults to Hybrid and 1 minute,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --deep-rl-episodes 2 --exp-name smoke_deep_rl
+174,Adaptive learned ensemble with both experts and fusion adapting; choose fusion loss interactively,python main.py --config run01 --live-ensemble-adaptive --ensemble-method learned --ensemble-strategy architectural --online-method incremental --online-scope both
+175,Adaptive individual epoch learning with cosine restart scheduler,python main.py --config run01 --live-online-adaptive --online-method epoch --online-lr-scheduler cosine_restart
+176,Learned live ensemble with interactive nine-loss fusion selection (MSE default),python main.py --config run01 --live-ensemble --ensemble-method learned --ensemble-strategy architectural
+177,Learned online ensemble epoch adaptation with interactive fusion loss,python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method epoch --online-scope both
+178,Adaptive individual online with saved expert loss,python main.py --config run01 --live-online-adaptive --model-id EXPERIMENT_ID
+179,Deep RL loss selected in configs/deep_rl/dqn01.yaml (Huber default; MSE or MAE supported),python main.py --config run01 --deep-trading-policy --rl-config dqn01
