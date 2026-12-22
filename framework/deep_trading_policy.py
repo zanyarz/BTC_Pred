@@ -4,7 +4,10 @@ import pandas as pd
 from framework.trading_env import TradingEnv
 from framework.trading_policy import plot_trading
 from framework.offline_fusion import heldout_rows
-from framework.live import append
+from framework.live import (
+    append, ask_analytics, ask_price_api,
+    load_price_apis, fetch_chart_price
+)
 
 def decision_rows(joined,minutes):
     if minutes<1: raise ValueError('Trading interval must be positive')
@@ -55,6 +58,13 @@ def input_features(rows,mode):
 def run_deep_trading(root,experts,run,args,cfg,path=None):
     from framework.deep_rl_agent import DeepAgent, effective_replay_config
     from framework.deep_rl_state import lookback, make_state
+    import requests
+
+    analytics = ask_analytics(True)
+    provider, provider_url, provider_path = ask_price_api(
+        load_price_apis(), True
+    )
+
     minutes=args.rl_trade_minutes
     from framework.data_loader import load_data
     mode=getattr(args,'deep_input_mode','hybrid')
@@ -108,5 +118,25 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
     run.save('trading_summary.json',results); run.logger.info('Deep RL trading test: %s',results)
     title=f'Offline {mode.title()} Deep RL Trading Policy Analytics - Exp. Name: {run.exp_name or run.id}'
     subtitle=f'RL profile: {args.rl_config} | {minutes}-minute bars | {cfg["episodes"]} episodes | {len(experts)} frozen experts | 80/20 split\nExperiment ID: {run.id}'
-    plot_trading(run.path,prices[cut:],rewards,histories,results,title,subtitle,timestamps=pd.to_datetime(rows.index[cut:],unit='s',utc=True),timestamp_label='UTC decision close')
-    run.logger.info("Trading dashboard: %s", run.path / "trading_dashboard.png")
+    try:
+        with requests.Session() as session:
+            spot = float(fetch_chart_price(
+                session, provider_url, provider_path
+            ))
+        subtitle += f'\\nCurrent spot ({provider}): ${spot:,.2f} | Display only'
+    except Exception as exc:
+        run.logger.warning("Chart price unavailable: %s", exc)
+        subtitle += f'\\nCurrent spot ({provider}): unavailable'
+
+    plot_trading(
+        run.path, prices[cut:], rewards, histories,
+        results, title, subtitle,
+        timestamps=pd.to_datetime(
+            rows.index[cut:], unit='s', utc=True
+        ),
+        timestamp_label='UTC decision close',
+        analytics=analytics
+    )
+    run.logger.info("Trading price plot: %s", run.path / "trading_price.png")
+    if analytics:
+        run.logger.info("Trading dashboard: %s", run.path / "trading_dashboard.png")

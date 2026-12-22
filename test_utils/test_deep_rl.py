@@ -15,8 +15,14 @@ class DeepRLTests(unittest.TestCase):
         self.assertEqual((len(rows),cut),(20,16))
         with self.assertRaises(ValueError): decision_rows(frame.drop(300),5)
     def test_builder(self):
-        cmd=build_command('Deep RL trading',DEFAULTS)
-        self.assertIn('--deep-trading-policy',cmd); self.assertIn('--rl-config dqn01',cmd)
+        cmd=build_command('Offline Deep RL trading',DEFAULTS)
+        self.assertIn('--offline-deep-trading-policy',cmd); self.assertNotIn('--rl-config',cmd)
+        for action in ('Offline Deep RL trading','Online Deep RL trading'):
+            self.assertNotIn('--rl-config',build_command(action,DEFAULTS))
+            self.assertIn('--rl-config dqn02',build_command(action,dict(DEFAULTS,rl_config='dqn02')))
+
+    def test_classical_builder(self):
+        self.assertIn("--offline-trading-policy", build_command("Offline classical RL trading", DEFAULTS))
 
     def test_architecture_dispatch(self):
         from framework.architecture_registry import list_models, get_builder

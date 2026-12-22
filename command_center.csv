@@ -1,198 +1,201 @@
 number,description,command
-1,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
-2,Help.,python main.py --help
-3,Regression tests.,python -m unittest discover -s test_utils -v
-4,Interactive default.,python main.py
-5,Full history inspection.,python main.py --days 0
-6,Recent history inspection.,python main.py --days 30
-7,Update dataset.,python main.py --update-data
-8,Update with buffer.,python main.py --update-data --buffer-minutes 10
-9,Explicit dataset.,python main.py --days 30 --data data/btcusd_1-min_data.csv
-10,Basic preparation.,python main.py --days 365 --prepare --features basic
-11,Relative standard.,python main.py --days 365 --prepare --features relative --normalization standard
-12,Extended standard.,python main.py --days 365 --prepare --features extended --normalization standard
-13,Relative robust.,python main.py --days 365 --prepare --features relative --normalization robust
-14,Extended robust.,python main.py --days 365 --prepare --features extended --normalization robust
-15,Interactive training.,python main.py --days 30 --train
-16,Quick fresh training.,python main.py --days 30 --from-scratch --epochs 3 --warmup-epochs 0
-17,Full training.,python main.py --days 365 --from-scratch --epochs 200
-18,Continue latest valid checkpoint (completed, interrupted or failed) for three additional epochs.,python main.py --resume --model-id EXPERIMENT_ID --epochs 3
-19,Load only.,python main.py --days 30 --load
-20,Validation.,python main.py --days 30 --evaluate validation
-21,Evaluate the held-out test partition only after model selection is complete.,python main.py --days 30 --evaluate test
-22,Evaluate a specific compatible saved model; replace EXPERIMENT_ID with its model folder name.,python main.py --evaluate validation --model-id EXPERIMENT_ID
-23,Calibration.,python main.py --days 30 --evaluate validation --calibrate
-24,Custom calibration.,python main.py --days 30 --evaluate validation --calibrate --calibration-window 120 --calibration-minimum 20
-25,Interactive offline dashboard.,python main.py --days 30 --evaluate validation --plot
-26,Interactive test dashboard.,python main.py --days 30 --evaluate test --plot
-27,Interactive calibration dashboard.,python main.py --days 30 --evaluate validation --calibrate --plot
-28,Live dashboard.,python main.py --days 30 --live
-29,Headless live.,python main.py --days 30 --live --no-live-plot
-30,Run live forecasting using a specific compatible model ID; replace EXPERIMENT_ID.,python main.py --live --model-id EXPERIMENT_ID
-31,Run headless live forecasting and stop after issuing three forecasts (not necessarily matured).,python main.py --days 30 --live --no-live-plot --live-limit 3
-32,Custom live calibration.,python main.py --days 30 --live --calibration-window 120 --calibration-minimum 20
-33,Reopen a saved offline evaluation dashboard without rerunning inference; replace MODEL_ID and EVALUATION_ID with the saved folder names.,python -m framework.dashboard experiments/MODEL_ID/evaluations/validation/EVALUATION_ID
-34,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-resume EXPERIMENT_ID
-35,Quick suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0
-36,Calibrated suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-calibrate
-37,Multiple seeds.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-seeds 42 43 44
-38,Full grid.,python main.py --days 365 --suite --epochs 200 --suite-features basic relative extended --suite-normalizations none standard robust --suite-calibrate
-39,Inspect the most recent seven days.,python main.py --days 7
-40,Inspect the most recent year.,python main.py --days 365
-41,Prepare data with default features and chronological partitions.,python main.py --days 365 --prepare
-42,Prepare unnormalized features.,python main.py --days 365 --prepare --normalization none
-43,Prepare absolute future price targets.,python main.py --days 365 --prepare --target absolute
-44,Prepare dollar price difference targets.,python main.py --days 365 --prepare --target difference
-45,Prepare fractional return targets.,python main.py --days 365 --prepare --target return
-46,Prepare logarithmic return targets.,python main.py --days 365 --prepare --target log_return
-47,Train a five-minute forecast model.,python main.py --days 30 --from-scratch --horizon 5
-48,Train a fifteen-minute forecast model.,python main.py --days 30 --from-scratch --horizon 15
-49,Train a thirty-minute forecast model.,python main.py --days 30 --from-scratch --horizon 30
-50,Train a one-hour forecast model.,python main.py --days 30 --from-scratch --horizon 60
-51,Train a four-hour forecast model.,python main.py --days 30 --from-scratch --horizon 240
-52,Train with a custom batch size.,python main.py --days 30 --from-scratch --batch-size 128
-53,Train with custom learning rate.,python main.py --days 30 --from-scratch --learning-rate 0.0001
-54,Train with custom early stopping patience.,python main.py --days 30 --from-scratch --patience 20
-55,Train with a specific random seed.,python main.py --days 30 --from-scratch --seed 43
-56,Train without shuffling training samples.,python main.py --days 30 --from-scratch --no-shuffle
-57,Train with training sample shuffling enabled.,python main.py --days 30 --from-scratch --shuffle
-58,Save experiments in an alternative directory; use the same directory for subsequent model lookup.,python main.py --days 30 --from-scratch --experiment-dir experiments_custom
-59,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-resume EXPERIMENT_ID --no-live-plot
-60,Compare selected feature sets in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-features basic extended
-61,Compare selected normalization methods in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-normalizations none standard robust
-62,Check installed Python package compatibility.,python -m pip check
-63,Save installed Python package versions.,python -m pip freeze > requirements.txt
-64,Export the Conda environment.,conda env export --no-builds > environment.yml
-65,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
-66,Display the command center and exit.,python main.py --manual
-67,Prepare locked price features.,python main.py --prepare --features extended_price --normalization standard --target absolute
-68,Train using full run01 profile.,python main.py --config run01 --from-scratch --exp-name exp01
-69,Train with custom attention depth.,python main.py --from-scratch --blocks 4
-70,Train with custom feed-forward width.,python main.py --from-scratch --ff-dim 256
-71,Train with custom attention heads and key dimension.,python main.py --from-scratch --heads 8 --key-dim 32
-72,Train standard attention.,python main.py --from-scratch --model attention
-73,Train unified self-attention.,python main.py --from-scratch --model attention_unified
-74,Train unified cross-attention fusion.,python main.py --from-scratch --model attention_residual_unified
-75,Run locked-feature suite with multiple seeds.,python main.py --suite --suite-features extended_price --suite-normalizations standard --suite-seeds 42 43 44
-76,Live forecast using run01 profile.,python main.py --config run01 --live
-77,Interactive live ensemble.,python main.py --live-ensemble
-78,Mean ensemble at five minutes.,python main.py --live-ensemble --horizon 5 --ensemble-method mean
-79,Learned ensemble from matching matured mean-session logs.,python main.py --live-ensemble --horizon 5 --ensemble-method learned
-80,Train with sigmoid residual activation.,python main.py --from-scratch --activation-res sigmoid
-81,Train with custom chronological split.,python main.py --from-scratch --train-fraction 0.7 --validation-fraction 0.15
-82,Mean ensemble smoke test.,python main.py --live-ensemble --horizon 5 --ensemble-method mean --live-limit 3
-83,Train 1-block profile.,python main.py --config run01 --from-scratch --exp-name run01
-84,Live 1-block profile.,python main.py --config run01 --live
-85,Train 2-block profile.,python main.py --config run02 --from-scratch --exp-name run02
-86,Live 2-block profile.,python main.py --config run02 --live
-87,Train 3-block profile.,python main.py --config run03 --from-scratch --exp-name run03
-88,Live 3-block profile.,python main.py --config run03 --live
-89,Train 4-block profile.,python main.py --config run04 --from-scratch --exp-name run04
-90,Live 4-block profile.,python main.py --config run04 --live
-91,Architectural mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy architectural --horizon 5
-92,Architectural learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy architectural --horizon 5
-93,Temporal mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy temporal --horizon 5
-94,Temporal learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy temporal --horizon 5
-95,Hybrid mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy hybrid --horizon 5
-96,Hybrid learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy hybrid --horizon 5
-97,Individual online incremental,python main.py --live-online --online-method incremental
-98,Online incremental mean architectural,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy architectural --horizon 5
-99,Online incremental mean temporal,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy temporal --horizon 5
-100,Online incremental mean hybrid,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy hybrid --horizon 5
-101,Online incremental learned architectural,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5
-102,Online incremental learned temporal,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5
-103,Online incremental learned hybrid,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5
+1,Download initial historical BTC dataset (after installing the environment).,python data/DL_BTC_Data.py
+2,Interactive default.,python main.py
+3,Full history inspection.,python main.py --days 0
+4,Recent history inspection.,python main.py --days 30
+5,Update dataset.,python main.py --update-data
+6,Update with buffer.,python main.py --update-data --buffer-minutes 10
+7,Explicit dataset.,python main.py --days 30 --data data/btcusd_1-min_data.csv
+8,Basic preparation.,python main.py --days 365 --prepare --features basic
+9,Relative standard.,python main.py --days 365 --prepare --features relative --normalization standard
+10,Extended standard.,python main.py --days 365 --prepare --features extended --normalization standard
+11,Relative robust.,python main.py --days 365 --prepare --features relative --normalization robust
+12,Extended robust.,python main.py --days 365 --prepare --features extended --normalization robust
+13,Inspect the most recent seven days.,python main.py --days 7
+14,Inspect the most recent year.,python main.py --days 365
+15,Prepare data with default features and chronological partitions.,python main.py --days 365 --prepare
+16,Prepare unnormalized features.,python main.py --days 365 --prepare --normalization none
+17,Prepare absolute future price targets.,python main.py --days 365 --prepare --target absolute
+18,Prepare dollar price difference targets.,python main.py --days 365 --prepare --target difference
+19,Prepare fractional return targets.,python main.py --days 365 --prepare --target return
+20,Prepare logarithmic return targets.,python main.py --days 365 --prepare --target log_return
+21,Prepare locked price features.,python main.py --prepare --features extended_price --normalization standard --target absolute
+22,Interactive training.,python main.py --days 30 --train
+23,Quick fresh training.,python main.py --days 30 --from-scratch --epochs 3 --warmup-epochs 0
+24,Full training.,python main.py --days 365 --from-scratch --epochs 200
+25,"Continue latest valid checkpoint (completed, interrupted or failed) for three additional epochs.",python main.py --resume --model-id EXPERIMENT_ID --epochs 3
+26,Load only.,python main.py --days 30 --load
+27,Quick suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0
+28,Calibrated suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-calibrate
+29,Multiple seeds.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-seeds 42 43 44
+30,Full grid.,python main.py --days 365 --suite --epochs 200 --suite-features basic relative extended --suite-normalizations none standard robust --suite-calibrate
+31,Train a five-minute forecast model.,python main.py --days 30 --from-scratch --horizon 5
+32,Train a fifteen-minute forecast model.,python main.py --days 30 --from-scratch --horizon 15
+33,Train a thirty-minute forecast model.,python main.py --days 30 --from-scratch --horizon 30
+34,Train a one-hour forecast model.,python main.py --days 30 --from-scratch --horizon 60
+35,Train a four-hour forecast model.,python main.py --days 30 --from-scratch --horizon 240
+36,Train with a custom batch size.,python main.py --days 30 --from-scratch --batch-size 128
+37,Train with custom learning rate.,python main.py --days 30 --from-scratch --learning-rate 0.0001
+38,Train with custom early stopping patience.,python main.py --days 30 --from-scratch --patience 20
+39,Train with a specific random seed.,python main.py --days 30 --from-scratch --seed 43
+40,Train without shuffling training samples.,python main.py --days 30 --from-scratch --no-shuffle
+41,Train with training sample shuffling enabled.,python main.py --days 30 --from-scratch --shuffle
+42,Save experiments in an alternative directory; use the same directory for subsequent model lookup.,python main.py --days 30 --from-scratch --experiment-dir experiments_custom
+43,Compare selected feature sets in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-features basic extended
+44,Compare selected normalization methods in a fresh-model suite.,python main.py --days 30 --suite --epochs 3 --warmup-epochs 0 --suite-normalizations none standard robust
+45,Train using full run01 profile.,python main.py --config run01 --from-scratch --exp-name exp01
+46,Train with custom attention depth.,python main.py --from-scratch --blocks 4
+47,Train with custom feed-forward width.,python main.py --from-scratch --ff-dim 256
+48,Train with custom attention heads and key dimension.,python main.py --from-scratch --heads 8 --key-dim 32
+49,Train standard attention.,python main.py --from-scratch --model attention
+50,Train unified self-attention.,python main.py --from-scratch --model attention_unified
+51,Train unified cross-attention fusion.,python main.py --from-scratch --model attention_residual_unified
+52,Run locked-feature suite with multiple seeds.,python main.py --suite --suite-features extended_price --suite-normalizations standard --suite-seeds 42 43 44
+53,Train with sigmoid residual activation.,python main.py --from-scratch --activation-res sigmoid
+54,Train with custom chronological split.,python main.py --from-scratch --train-fraction 0.7 --validation-fraction 0.15
+55,Train 1-block profile.,python main.py --config run01 --from-scratch --exp-name run01
+56,Train 2-block profile.,python main.py --config run02 --from-scratch --exp-name run02
+57,Train 3-block profile.,python main.py --config run03 --from-scratch --exp-name run03
+58,Train 4-block profile.,python main.py --config run04 --from-scratch --exp-name run04
+59,Load exact saved model,python main.py --load --model-id EXPERIMENT_ID
+60,Continue latest saved training checkpoint for 100 additional epochs,python main.py --resume --model-id EXPERIMENT_ID --epochs 100
+61,Train with MSE,python main.py --config run01 --from-scratch --loss mse --exp-name mse_test
+62,Train with MAE,python main.py --config run01 --from-scratch --loss mae --exp-name mae_test
+63,Train with combined squared loss,python main.py --config run01 --from-scratch --loss combined_squared --exp-name combined_test
+64,Experiment suite with combined squared loss,python main.py --config run01 --suite --loss combined_squared --suite-features extended_price --suite-normalizations standard --suite-seeds 42
+65,Resume saved model with original loss,python main.py --resume --model-id EXPERIMENT_ID
+66,Train with Combined linear loss,python main.py --config run01 --from-scratch --loss combined_linear --exp-name combined_linear_test
+67,Train with Huber (delta 0.1) loss,python main.py --config run01 --from-scratch --loss huber --exp-name huber_test
+68,Train with Log-Cosh loss,python main.py --config run01 --from-scratch --loss log_cosh --exp-name log_cosh_test
+69,Train with Power (p 1.5) loss,python main.py --config run01 --from-scratch --loss power --exp-name power_test
+70,Train with Quantile (tau 0.75) loss,python main.py --config run01 --from-scratch --loss quantile --exp-name quantile_test
+71,Train with Cauchy (c 0.1) loss,python main.py --config run01 --from-scratch --loss cauchy --exp-name cauchy_test
+72,Compare two losses in a quick validation suite,python main.py --config run01 --suite --suite-losses mse mae --epochs 3 --warmup-epochs 0 --exp-name loss_smoke
+73,Compare all nine losses on a fixed profile,python main.py --config run02 --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
+74,Compare losses across multiple seeds with calibration,python main.py --config run01 --suite --suite-losses mse huber --suite-seeds 42 43 44 --suite-calibrate --exp-name loss_seed
+75,Compare features normalization seeds and losses,python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
+76,Train with MAE-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_mae --early-stopping-monitor val_mae
+77,Use legacy loss-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_loss --early-stopping-monitor val_loss
+78,Monitor actual USD price MAE,python main.py --config run01 --from-scratch --checkpoint-monitor val_price_mae --early-stopping-monitor val_price_mae
+79,Plateau scheduling with USD MAE,python main.py --config run01 --from-scratch --lr-scheduler plateau --lr-monitor val_price_mae
+80,Compare three YAML profiles using MAE in one validation suite,python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae
+81,Resume original offline suite (same settings and total epoch budget).,python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
+82,Validation.,python main.py --days 30 --evaluate validation
+83,Evaluate the held-out test partition only after model selection is complete.,python main.py --days 30 --evaluate test
+84,Evaluate a specific compatible saved model; replace EXPERIMENT_ID with its model folder name.,python main.py --evaluate validation --model-id EXPERIMENT_ID
+85,Calibration.,python main.py --days 30 --evaluate validation --calibrate
+86,Custom calibration.,python main.py --days 30 --evaluate validation --calibrate --calibration-window 120 --calibration-minimum 20
+87,Interactive offline dashboard.,python main.py --days 30 --evaluate validation --plot
+88,Interactive test dashboard.,python main.py --days 30 --evaluate test --plot
+89,Interactive calibration dashboard.,python main.py --days 30 --evaluate validation --calibrate --plot
+90,Reopen a saved offline evaluation dashboard without rerunning inference; replace MODEL_ID and EVALUATION_ID with the saved folder names.,python -m framework.dashboard experiments/MODEL_ID/evaluations/validation/EVALUATION_ID
+91,Rank offline experiments and interactively retain top 25% or 50% or 75% by validation MAE.,python main.py --sift
+92,Standalone MAE analysis and experiment sifting.,python test_utils/test_mae_analysis.py
+93,Live dashboard.,python main.py --days 30 --live
+94,Headless live.,python main.py --days 30 --live --no-live-plot
+95,Run live forecasting using a specific compatible model ID; replace EXPERIMENT_ID.,python main.py --live --model-id EXPERIMENT_ID
+96,Run headless live forecasting and stop after issuing three forecasts (not necessarily matured).,python main.py --days 30 --live --no-live-plot --live-limit 3
+97,Custom live calibration.,python main.py --days 30 --live --calibration-window 120 --calibration-minimum 20
+98,Live forecast using run01 profile.,python main.py --config run01 --live
+99,Live 1-block profile.,python main.py --config run01 --live
+100,Live 2-block profile.,python main.py --config run02 --live
+101,Live 3-block profile.,python main.py --config run03 --live
+102,Live 4-block profile.,python main.py --config run04 --live
+103,Individual online incremental,python main.py --live-online --online-method incremental
 104,Individual online epoch,python main.py --live-online --online-method epoch
-105,Online epoch mean architectural,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy architectural --horizon 5
-106,Online epoch mean temporal,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy temporal --horizon 5
-107,Online epoch mean hybrid,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy hybrid --horizon 5
-108,Online epoch learned architectural,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5
-109,Online epoch learned temporal,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5
-110,Online epoch learned hybrid,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5
-111,Online incremental learned architectural experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope experts
-112,Online incremental learned architectural fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope fusion
-113,Online incremental learned architectural both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope both
-114,Online incremental learned temporal experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope experts
-115,Online incremental learned temporal fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope fusion
-116,Online incremental learned temporal both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope both
-117,Online incremental learned hybrid experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope experts
-118,Online incremental learned hybrid fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope fusion
-119,Online incremental learned hybrid both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope both
-120,Online epoch learned architectural experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope experts
-121,Online epoch learned architectural fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope fusion
-122,Online epoch learned architectural both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope both
-123,Online epoch learned temporal experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope experts
-124,Online epoch learned temporal fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope fusion
-125,Online epoch learned temporal both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope both
-126,Online epoch learned hybrid experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope experts
-127,Online epoch learned hybrid fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope fusion
-128,Online epoch learned hybrid both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope both
-129,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-130,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-131,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-132,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-133,Load exact saved model,python main.py --load --model-id EXPERIMENT_ID
-134,Continue latest saved training checkpoint for 100 additional epochs,python main.py --resume --model-id EXPERIMENT_ID --epochs 100
-135,Train with MSE,python main.py --config run01 --from-scratch --loss mse --exp-name mse_test
-136,Train with MAE,python main.py --config run01 --from-scratch --loss mae --exp-name mae_test
-137,Train with combined squared loss,python main.py --config run01 --from-scratch --loss combined_squared --exp-name combined_test
-138,Experiment suite with combined squared loss,python main.py --config run01 --suite --loss combined_squared --suite-features extended_price --suite-normalizations standard --suite-seeds 42
-139,Resume saved model with original loss,python main.py --resume --model-id EXPERIMENT_ID
-140,Individual online learning with inherited loss,python main.py --live-online --model-id EXPERIMENT_ID --online-method incremental
-141,Mean online ensemble with independently inherited expert losses,python main.py --config run01 --live-ensemble-online --ensemble-method mean --ensemble-strategy architectural --horizon 5 --online-method incremental
-142,Learned online ensemble with independently inherited expert losses and interactive fusion loss (MSE default),python main.py --config run01 --live-ensemble-online --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-method incremental --online-scope both
-143,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v
-144,Train with Combined linear loss,python main.py --config run01 --from-scratch --loss combined_linear --exp-name combined_linear_test
-145,Train with Huber (delta 0.1) loss,python main.py --config run01 --from-scratch --loss huber --exp-name huber_test
-146,Train with Log-Cosh loss,python main.py --config run01 --from-scratch --loss log_cosh --exp-name log_cosh_test
-147,Train with Power (p 1.5) loss,python main.py --config run01 --from-scratch --loss power --exp-name power_test
-148,Train with Quantile (tau 0.75) loss,python main.py --config run01 --from-scratch --loss quantile --exp-name quantile_test
-149,Train with Cauchy (c 0.1) loss,python main.py --config run01 --from-scratch --loss cauchy --exp-name cauchy_test
-150,Compare two losses in a quick validation suite,python main.py --config run01 --suite --suite-losses mse mae --epochs 3 --warmup-epochs 0 --exp-name loss_smoke
-151,Compare all nine losses on a fixed profile,python main.py --config run02 --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
-152,Compare losses across multiple seeds with calibration,python main.py --config run01 --suite --suite-losses mse huber --suite-seeds 42 43 44 --suite-calibrate --exp-name loss_seed
-153,Compare features normalization seeds and losses,python main.py --config run01 --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
-154,Train with MAE-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_mae --early-stopping-monitor val_mae
-155,Use legacy loss-based model selection,python main.py --config run01 --from-scratch --checkpoint-monitor val_loss --early-stopping-monitor val_loss
-156,Monitor actual USD price MAE,python main.py --config run01 --from-scratch --checkpoint-monitor val_price_mae --early-stopping-monitor val_price_mae
-157,Plateau scheduling with USD MAE,python main.py --config run01 --from-scratch --lr-scheduler plateau --lr-monitor val_price_mae
-158,Online individual LR: constant,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler constant
-159,Online individual LR: cosine_restart,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler cosine_restart
-160,Online individual LR: plateau,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler plateau
-161,Online individual LR: adaptive,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler adaptive
+105,Individual online learning with inherited loss,python main.py --live-online --model-id EXPERIMENT_ID --online-method incremental
+106,Online individual LR: constant,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler constant
+107,Online individual LR: cosine_restart,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler cosine_restart
+108,Online individual LR: plateau,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler plateau
+109,Online individual LR: adaptive,python main.py --live-online --model-id MODEL_ID --online-lr-scheduler adaptive
+110,Online scheduler from selected YAML profile,python main.py --config run01 --live-online --model-id MODEL_ID
+111,Override profile scheduler with constant,python main.py --config run01 --live-online --model-id MODEL_ID --online-lr-scheduler constant
+112,Adaptive live prediction,python main.py --live-adaptive --model-id EXPERIMENT_ID
+113,Adaptive individual online,python main.py --live-online-adaptive --model-id EXPERIMENT_ID
+114,Adaptive individual epoch learning with cosine restart scheduler,python main.py --config run01 --live-online-adaptive --online-method epoch --online-lr-scheduler cosine_restart
+115,Adaptive individual online with saved expert loss,python main.py --config run01 --live-online-adaptive --model-id EXPERIMENT_ID
+116,Interactive single offline model selection: live,python main.py --live
+117,Interactive single offline model selection: live-online,python main.py --live-online
+118,Interactive single offline model selection: live-adaptive,python main.py --live-adaptive
+119,Interactive single offline model selection: live-online-adaptive,python main.py --live-online-adaptive
+120,Interactive live ensemble.,python main.py --live-ensemble
+121,Mean ensemble at five minutes.,python main.py --live-ensemble --horizon 5 --ensemble-method mean
+122,Learned ensemble from matching matured mean-session logs.,python main.py --live-ensemble --horizon 5 --ensemble-method learned
+123,Mean ensemble smoke test.,python main.py --live-ensemble --horizon 5 --ensemble-method mean --live-limit 3
+124,Architectural mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy architectural --horizon 5
+125,Architectural learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy architectural --horizon 5
+126,Temporal mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy temporal --horizon 5
+127,Temporal learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy temporal --horizon 5
+128,Hybrid mean ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method mean --ensemble-strategy hybrid --horizon 5
+129,Hybrid learned ensemble (5m target; select experts).,python main.py --live-ensemble --ensemble-method learned --ensemble-strategy hybrid --horizon 5
+130,Online incremental mean architectural,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy architectural --horizon 5
+131,Online incremental mean temporal,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy temporal --horizon 5
+132,Online incremental mean hybrid,python main.py --live-ensemble-online --online-method incremental --ensemble-method mean --ensemble-strategy hybrid --horizon 5
+133,Online incremental learned architectural,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5
+134,Online incremental learned temporal,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5
+135,Online incremental learned hybrid,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5
+136,Online epoch mean architectural,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy architectural --horizon 5
+137,Online epoch mean temporal,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy temporal --horizon 5
+138,Online epoch mean hybrid,python main.py --live-ensemble-online --online-method epoch --ensemble-method mean --ensemble-strategy hybrid --horizon 5
+139,Online epoch learned architectural,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5
+140,Online epoch learned temporal,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5
+141,Online epoch learned hybrid,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5
+142,Online incremental learned architectural experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope experts
+143,Online incremental learned architectural fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope fusion
+144,Online incremental learned architectural both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope both
+145,Online incremental learned temporal experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope experts
+146,Online incremental learned temporal fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope fusion
+147,Online incremental learned temporal both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope both
+148,Online incremental learned hybrid experts,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope experts
+149,Online incremental learned hybrid fusion,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope fusion
+150,Online incremental learned hybrid both,python main.py --live-ensemble-online --online-method incremental --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope both
+151,Online epoch learned architectural experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope experts
+152,Online epoch learned architectural fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope fusion
+153,Online epoch learned architectural both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-scope both
+154,Online epoch learned temporal experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope experts
+155,Online epoch learned temporal fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope fusion
+156,Online epoch learned temporal both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy temporal --horizon 5 --online-scope both
+157,Online epoch learned hybrid experts,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope experts
+158,Online epoch learned hybrid fusion,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope fusion
+159,Online epoch learned hybrid both,python main.py --live-ensemble-online --online-method epoch --ensemble-method learned --ensemble-strategy hybrid --horizon 5 --online-scope both
+160,Mean online ensemble with independently inherited expert losses,python main.py --config run01 --live-ensemble-online --ensemble-method mean --ensemble-strategy architectural --horizon 5 --online-method incremental
+161,Learned online ensemble with independently inherited expert losses and interactive fusion loss (MSE default),python main.py --config run01 --live-ensemble-online --ensemble-method learned --ensemble-strategy architectural --horizon 5 --online-method incremental --online-scope both
 162,Online ensemble cosine restart LR,python main.py --live-ensemble-online --ensemble-method mean --online-lr-scheduler cosine_restart
-163,Online scheduler from selected YAML profile,python main.py --config run01 --live-online --model-id MODEL_ID
-164,Override profile scheduler with constant,python main.py --config run01 --live-online --model-id MODEL_ID --online-lr-scheduler constant
-165,Adaptive live prediction,python main.py --live-adaptive --model-id EXPERIMENT_ID
-166,Adaptive individual online,python main.py --live-online-adaptive --model-id EXPERIMENT_ID
-167,Adaptive ensemble online,python main.py --live-ensemble-adaptive --ensemble-method mean
-168,Recover adaptive RL or online trading session by ID,python main.py --rl-resume EXPERIMENT_ID
-169,Swing policy historical simulation,python main.py --trading-policy --days 30 --rl-trade-minutes 60
-170,Deep RL trading with interactive input mode (Hybrid default) and independent DQN profile,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 15 --exp-name deep_rl_v1
-171,Deep RL smoke test with short training,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 5 --deep-rl-episodes 2
-172,Classical trading with 15 minute bars,python main.py --config run01 --trading-policy --rl-trade-minutes 15
-173,Deep RL interactive input mode and trading horizon; Enter defaults to Hybrid and 1 minute,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --deep-rl-episodes 2 --exp-name smoke_deep_rl
-174,Adaptive learned ensemble with both experts and fusion adapting; choose fusion loss interactively,python main.py --config run01 --live-ensemble-adaptive --ensemble-method learned --ensemble-strategy architectural --online-method incremental --online-scope both
-175,Adaptive individual epoch learning with cosine restart scheduler,python main.py --config run01 --live-online-adaptive --online-method epoch --online-lr-scheduler cosine_restart
-176,Learned live ensemble with interactive nine-loss fusion selection (MSE default),python main.py --config run01 --live-ensemble --ensemble-method learned --ensemble-strategy architectural
-177,Learned online ensemble epoch adaptation with interactive fusion loss,python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method epoch --online-scope both
-178,Adaptive individual online with saved expert loss,python main.py --config run01 --live-online-adaptive --model-id EXPERIMENT_ID
-179,Deep RL loss selected in configs/deep_rl/dqn01.yaml (Huber default; MSE or MAE supported),python main.py --config run01 --deep-trading-policy --rl-config dqn01
-180,Compare three YAML profiles using MAE in one validation suite,python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae
-181,Resume original offline suite (same settings and total epoch budget).,python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
-182,Rank offline experiments and interactively retain top 25% or 50% or 75% by validation MAE.,python main.py --sift
-183,Standalone MAE analysis and experiment sifting.,python test_utils/test_mae_analysis.py
-184,Online classical RL paper trading smoke test (3 elapsed minutes).,python main.py --online-trading-policy --rl-trade-minutes 1 --live-limit 3
-185,Online Deep RL paper trading smoke test (3 elapsed minutes).,python main.py --online-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 1 --live-limit 3
-188,Deep RL temporal profile dqn02,python main.py --deep-trading-policy --rl-config dqn02 --deep-rl-episodes 2
-189,Deep RL temporal profile dqn03,python main.py --deep-trading-policy --rl-config dqn03 --deep-rl-episodes 2
-190,Deep RL temporal profile dqn04,python main.py --deep-trading-policy --rl-config dqn04 --deep-rl-episodes 2
-191,Deep RL temporal profile dqn05,python main.py --deep-trading-policy --rl-config dqn05 --deep-rl-episodes 2
-192,"Online Deep RL LSTM (dqn02); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn02 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn02
-193,"Online Deep RL Conventional Attention (dqn03); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn03 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn03
-194,"Online Deep RL Unified Attention (dqn04); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn04 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn04
-195,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
-196,Interactive single offline model selection: live,python main.py --live
-197,Interactive single offline model selection: live-online,python main.py --live-online
-198,Interactive single offline model selection: live-adaptive,python main.py --live-adaptive
-199,Interactive single offline model selection: live-online-adaptive,python main.py --live-online-adaptive
+163,Adaptive ensemble online,python main.py --live-ensemble-adaptive --ensemble-method mean
+164,Adaptive learned ensemble with both experts and fusion adapting; choose fusion loss interactively,python main.py --config run01 --live-ensemble-adaptive --ensemble-method learned --ensemble-strategy architectural --online-method incremental --online-scope both
+165,Learned live ensemble with interactive nine-loss fusion selection (MSE default),python main.py --config run01 --live-ensemble --ensemble-method learned --ensemble-strategy architectural
+166,Learned online ensemble epoch adaptation with interactive fusion loss,python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method epoch --online-scope both
+167,Swing policy historical simulation,python main.py --offline-trading-policy --days 30 --rl-trade-minutes 60
+168,Classical trading with 15 minute bars,python main.py --config run01 --offline-trading-policy --rl-trade-minutes 15
+169,Online classical RL paper trading smoke test (3 elapsed minutes).,python main.py --online-trading-policy --rl-trade-minutes 1 --live-limit 3
+170,Deep RL trading with interactive input mode (Hybrid default) and independent DQN profile,python main.py --config run01 --offline-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 15 --exp-name deep_rl_v1
+171,Deep RL smoke test with short training,python main.py --config run01 --offline-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 5 --deep-rl-episodes 2
+172,Deep RL interactive input mode and trading horizon; Enter defaults to Hybrid and 1 minute,python main.py --config run01 --offline-deep-trading-policy --rl-config dqn01 --deep-rl-episodes 2 --exp-name smoke_deep_rl
+173,Deep RL loss selected in configs/deep_rl/dqn01.yaml (Huber default; MSE or MAE supported),python main.py --config run01 --offline-deep-trading-policy --rl-config dqn01
+174,Online Deep RL paper trading smoke test (3 elapsed minutes).,python main.py --online-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 1 --live-limit 3
+175,Deep RL temporal profile dqn02,python main.py --offline-deep-trading-policy --rl-config dqn02 --deep-rl-episodes 2
+176,Deep RL temporal profile dqn03,python main.py --offline-deep-trading-policy --rl-config dqn03 --deep-rl-episodes 2
+177,Deep RL temporal profile dqn04,python main.py --offline-deep-trading-policy --rl-config dqn04 --deep-rl-episodes 2
+178,Deep RL temporal profile dqn05,python main.py --offline-deep-trading-policy --rl-config dqn05 --deep-rl-episodes 2
+179,"Online Deep RL LSTM (dqn02); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn02 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn02
+180,"Online Deep RL Conventional Attention (dqn03); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn03 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn03
+181,"Online Deep RL Unified Attention (dqn04); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn04 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn04
+182,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
+183,"Offline Deep RL: interactive profile, input mode, interval and visualization",python main.py --offline-deep-trading-policy
+184,"Online Deep RL: interactive profile, input mode, interval and visualization",python main.py --online-deep-trading-policy
+185,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-resume EXPERIMENT_ID
+186,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-resume EXPERIMENT_ID --no-live-plot
+187,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
+188,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
+189,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
+190,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
+191,Recover adaptive RL or online trading session by ID,python main.py --rl-resume EXPERIMENT_ID
+192,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
+193,Help.,python main.py --help
+194,Regression tests.,python -m unittest discover -s test_utils -v
+195,Check installed Python package compatibility.,python -m pip check
+196,Save installed Python package versions.,python -m pip freeze > requirements.txt
+197,Export the Conda environment.,conda env export --no-builds > environment.yml
+198,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
+199,Display the command center and exit.,python main.py --manual
+200,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v

@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V10.0 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V10.7 command builder. Generates commands only."""
 
 import csv
 
@@ -22,28 +22,48 @@ from framework.losses import LOSS_NAMES
 ROOT = Path(__file__).resolve().parent
 
 ACTIONS = {
-    'Online Deep RL trading': '--online-deep-trading-policy', 'Online classical RL trading': '--online-trading-policy', 'Deep RL trading': '--deep-trading-policy', 'Classical RL trading': '--trading-policy',
-    'RL live': '--live-adaptive', 'RL online': '--live-online-adaptive', 'RL ensemble': '--live-ensemble-adaptive', 'Recover RL': '--rl-resume',
+    'Download data': '',
+    'Update data': '--update-data',
+    'Inspect data': '',
+    'Prepare data': '--prepare',
 
-    'Train one model': '--from-scratch', 'Interactive training': '--train',
+    'Train one model': '--from-scratch',
+    'Interactive training': '--train',
+    'Resume training': '--resume',
+    'Load model': '--load',
+    'Experiment suite': '--suite',
+    'Multi-config suite': '--suite',
+    'Resume experiment suite': '--suite-resume',
+    'Resume multi-config suite': '--suite-resume',
 
-    'Resume training': '--resume', 'Load model': '--load',
-
-    'Inspect data': '', 'Prepare data': '--prepare', 'Update data': '--update-data',
-
-    'Evaluate validation': '--evaluate validation', 'Evaluate test': '--evaluate test',
-
-    'Recover online session': '', 'Online individual': '--live-online', 'Online ensemble': '--live-ensemble-online',
-
-    'Live ensemble': '--live-ensemble', 'Live forecasting': '--live', 'Recover live session': '',
-
-    'Experiment suite': '--suite', 'Multi-config suite': '--suite', 'Resume multi-config suite': '--suite-resume', 'Resume experiment suite': '--suite-resume', 'Reopen dashboard': '',
-
+    'Evaluate validation': '--evaluate validation',
+    'Evaluate test': '--evaluate test',
+    'Reopen dashboard': '',
     'Experiment sifting': '--sift',
-    'Command center': '--manual', 'CLI help': '--help', 'Regression tests': '',
 
+    'Live forecasting': '--live',
+    'Online individual': '--live-online',
+    'RL live': '--live-adaptive',
+    'RL online': '--live-online-adaptive',
+
+    'Live ensemble': '--live-ensemble',
+    'Online ensemble': '--live-ensemble-online',
+    'RL ensemble': '--live-ensemble-adaptive',
+
+    'Offline classical RL trading': '--offline-trading-policy',
+    'Online classical RL trading': '--online-trading-policy',
+
+    'Offline Deep RL trading': '--offline-deep-trading-policy',
+    'Online Deep RL trading': '--online-deep-trading-policy',
+
+    'Recover live session': '',
+    'Recover online session': '',
+    'Recover RL': '--rl-resume',
+
+    'Command center': '--manual',
     'Command center preset': '',
-
+    'CLI help': '--help',
+    'Regression tests': '',
 }
 
 TRAIN = {'Train one model','Interactive training','Resume training','Experiment suite','Resume experiment suite'}
@@ -64,7 +84,7 @@ from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES a
 
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_configs='',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
 DEFAULTS['suite_epochs'] = ''
-DEFAULTS.update(rl_config='dqn01',rl_trade_minutes='',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20',rl_alpha='',rl_epsilon='',rl_cap='',rl_fee_bps='',rl_slippage_bps='',rl_funding_bps='',rl_drawdown_limit='')
+DEFAULTS.update(rl_config='',rl_trade_minutes='',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20',rl_alpha='',rl_epsilon='',rl_cap='',rl_fee_bps='',rl_slippage_bps='',rl_funding_bps='',rl_drawdown_limit='')
 DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
 
@@ -90,6 +110,8 @@ def build_command(action, v):
         return s
 
     if action=='Command center preset': return required('preset')
+
+    if action=='Download data': return 'python data/DL_BTC_Data.py'
 
     if action=='Regression tests': return 'python -m unittest discover -s test_utils -v'
 
@@ -119,24 +141,24 @@ def build_command(action, v):
 
         return shlex.join(a)
 
-    if action in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
+    if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
         if action=='Recover RL':
             a=['python','main.py']; add('rl_resume',required('rl_resume'))
         else:
             add('config',required('config'))
-            if action in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading'}:
+            if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
                 if v['rl_trade_minutes'].strip(): add('rl_trade_minutes',integer('rl_trade_minutes',1))
-                if action in {'Deep RL trading','Online Deep RL trading'}:
-                    add('rl_config',required('rl_config'))
+                if action in {'Offline Deep RL trading','Online Deep RL trading'}:
+                    if v['rl_config'].strip(): add('rl_config',v['rl_config'].strip())
                     for k in (('deep_rl_learning_rate',) if action=='Online Deep RL trading' else ('deep_rl_episodes','deep_rl_learning_rate')):
                         if v[k].strip(): add(k,v[k].strip())
-                elif action=='Classical RL trading': add('rl_episodes',integer('rl_episodes',1))
-            if action in {'Deep RL trading','Online Deep RL trading','RL ensemble'} and v['ensemble_models'].strip(): a.extend(['--ensemble-models',*shlex.split(v['ensemble_models'])])
-            if action in {'RL live','RL online','Deep RL trading','Online Deep RL trading'} and v['model_id'].strip(): add('model_id',v['model_id'].strip())
+                elif action=='Offline classical RL trading': add('rl_episodes',integer('rl_episodes',1))
+            if action in {'Offline Deep RL trading','Online Deep RL trading','RL ensemble'} and v['ensemble_models'].strip(): a.extend(['--ensemble-models',*shlex.split(v['ensemble_models'])])
+            if action in {'RL live','RL online','Offline Deep RL trading','Online Deep RL trading'} and v['model_id'].strip(): add('model_id',v['model_id'].strip())
             if action in {'RL live','RL online','RL ensemble'}:
                 for k in ('rl_alpha','rl_epsilon','rl_cap'):
                     if v[k].strip(): add(k,v[k].strip())
-            if action in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading'}:
+            if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
                 for k in ('rl_fee_bps','rl_slippage_bps','rl_funding_bps','rl_drawdown_limit'):
                     if v[k].strip(): add(k,v[k].strip())
             if action in {'RL online','RL ensemble'}:
@@ -410,7 +432,7 @@ class Builder:
 
         self.vars={k:(tk.BooleanVar(value=v) if isinstance(v,bool) else tk.StringVar(value=v)) for k,v in DEFAULTS.items()}
 
-        self.action=tk.StringVar(value='Train one model'); self.command=''
+        self.action=tk.StringVar(value='Download data'); self.command=''
 
         self.presets={}
 
@@ -518,20 +540,20 @@ class Builder:
 
             r=ttk.Combobox(self.form,values=list(self.presets),state='readonly'); r.grid(row=0,column=0,columnspan=2,sticky='ew'); r.bind('<<ComboboxSelected>>',lambda e:self.vars['preset'].set(self.presets[r.get()])); f('preset','Editable command');
 
-        elif a in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
+        elif a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
             if a=='Recover RL': f('rl_resume','RL experiment ID')
             else:
                 f('config','Forecasting profile')
-                if a in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading'}:
+                if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
                     f('rl_trade_minutes','Trading interval (blank = prompt for Deep RL; 60 for classical)')
-                    if a in {'Deep RL trading','Online Deep RL trading'}:
-                        f('rl_config','Deep RL profile (dqn01–dqn05)'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
-                        if a=='Deep RL trading': f('deep_rl_episodes','Episodes override')
-                    elif a=='Classical RL trading': f('rl_episodes','Training episodes')
-                if a in {'RL live','RL online','Deep RL trading','Online Deep RL trading'}: f('model_id','Model ID (optional)')
+                    if a in {'Offline Deep RL trading','Online Deep RL trading'}:
+                        f('rl_config','Deep RL profile/path (blank = interactive)'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
+                        if a=='Offline Deep RL trading': f('deep_rl_episodes','Episodes override')
+                    elif a=='Offline classical RL trading': f('rl_episodes','Training episodes')
+                if a in {'RL live','RL online','Offline Deep RL trading','Online Deep RL trading'}: f('model_id','Model ID (optional)')
                 if a in {'RL live','RL online','RL ensemble'}:
                     for k in ('rl_alpha','rl_epsilon','rl_cap'): f(k,k.replace('_',' ')+' (optional)')
-                if a in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading'}:
+                if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
                     for k in ('rl_fee_bps','rl_slippage_bps','rl_funding_bps','rl_drawdown_limit'): f(k,k.replace('_',' ')+' (optional)')
                 if a in {'RL online','RL ensemble'}:
                     f('online_method','Online method',('incremental','epoch')); f('online_learning_rate','Online learning rate'); f('online_interval','Interval (optional)'); f('online_days','History days (optional)'); f('online_lr_scheduler','Online LR scheduler',ONLINE_LR_CHOICES)
@@ -592,7 +614,7 @@ class Builder:
             f('suite_features','Suite features (blank = inherit)'); f('suite_normalizations','Suite norms (blank = inherit)'); f('suite_seeds','Suite seeds (blank = inherit)'); f('suite_losses','Suite losses (blank = inherit)'); f('suite_calibrate','Include calibration')
             f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
             f('exp_name','Experiment name (optional; sequential ID)'); f('data','Dataset override (optional)'); f('experiment_dir','Experiment directory (optional)')
-        elif a not in {'CLI help','Command center','Regression tests'}:
+        elif a not in {'Download data','CLI help','Command center','Regression tests'}:
 
             if a!='Update data': f('days','Historical days (0 = all)',('7','30','60','90','180','365','0'))
 
@@ -681,7 +703,7 @@ class Builder:
 
             if a in ONLINE or a in {'RL online','RL ensemble'}: msg+=' Expert losses are inherited from saved models. Fresh learned fusion offers nine losses (MSE default); recovery retains the saved loss.'
             if a=='Live ensemble': msg+=' Fresh learned fusion offers nine losses interactively (MSE default).'
-            if a in {'Deep RL trading','Online Deep RL trading'}: msg+=' DQN loss is set in the selected Deep RL YAML profile (Huber, MSE or MAE).'
+            if a in {'Offline Deep RL trading','Online Deep RL trading'}: msg+=' DQN loss is set in the selected Deep RL YAML profile (Huber, MSE or MAE).'
 
             if a=='Experiment sifting': msg+=' Select 25%, 50% or 75% in the terminal; review and confirm permanent deletion.'
 

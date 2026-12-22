@@ -131,11 +131,11 @@ if __name__ == '__main__':
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
     p.add_argument('--rl-resume', help='Recover an adaptive RL or online trading session by experiment ID')
-    p.add_argument('--trading-policy', action='store_true')
-    p.add_argument('--deep-trading-policy', action='store_true')
+    p.add_argument('--offline-trading-policy', action='store_true')
+    p.add_argument('--offline-deep-trading-policy', action='store_true')
     p.add_argument('--online-trading-policy', action='store_true', help='Online tabular Q-learning paper trading')
     p.add_argument('--online-deep-trading-policy', action='store_true', help='Online Deep RL paper trading (Double DQN by default)')
-    p.add_argument('--rl-config', default='dqn01', help='Deep RL YAML profile (dqn01–dqn05) or path')
+    p.add_argument('--rl-config', default=None, help='Deep RL YAML profile or path; select interactively when omitted')
     p.add_argument('--deep-rl-episodes', type=int)
     p.add_argument('--deep-rl-learning-rate', type=float)
     p.add_argument('--rl-alpha', type=float, default=.1)
@@ -250,7 +250,7 @@ if __name__ == '__main__':
     if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):
         p.error("Use either --config or --suite-configs, not both")
     args.rl_settings=None
-    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume),args.deep_trading_policy,args.online_trading_policy,args.online_deep_trading_policy]
+    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.offline_trading_policy,bool(args.rl_resume),args.offline_deep_trading_policy,args.online_trading_policy,args.online_deep_trading_policy]
     if sum(modes)>1: p.error('Choose one RL operation')
     if any(modes) and any((args.live,args.live_online,args.live_ensemble,args.live_ensemble_online,args.online_resume,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)): p.error('RL is a separate operation')
     if any(modes[:3]):
@@ -300,8 +300,48 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             print()
             sys.exit(0)
-    if args.deep_trading_policy or args.online_deep_trading_policy:
-        from framework.deep_rl_models import load_rl_config
+    if args.offline_deep_trading_policy or args.online_deep_trading_policy:
+        from framework.deep_rl_models import load_rl_config, CONFIG_DIR
+        import sys
+
+        if args.rl_config is None:
+            profiles = []
+
+            for path in sorted(CONFIG_DIR.glob('*.yaml')):
+                try:
+                    rl_profile = load_rl_config(path.stem)
+                    profiles.append((path.stem, rl_profile['model']))
+                except Exception as exc:
+                    print(f'Skipping invalid Deep RL profile {path.name}: {exc}')
+
+            if not profiles:
+                raise ValueError('No valid Deep RL configurations found')
+
+            default = next(
+                (i for i, item in enumerate(profiles, 1)
+                 if item[0] == 'dqn01'), 1
+            )
+
+            if sys.stdin.isatty():
+                print('Available Deep RL configurations:')
+                for i, (name, model) in enumerate(profiles, 1):
+                    print(f'{i}. {name} | {model}' +
+                          (' (default)' if i == default else ''))
+
+                while True:
+                    choice = input(
+                        f'Select Deep RL configuration [{default}]: '
+                    ).strip() or str(default)
+
+                    if choice.isdecimal() and 1 <= int(choice) <= len(profiles):
+                        args.rl_config = profiles[int(choice)-1][0]
+                        break
+
+                    print('Invalid selection; please try again.')
+            else:
+                args.rl_config = profiles[default-1][0]
+
+            print(f'Selected Deep RL configuration: {args.rl_config}')
         from framework.live_ensemble import discover_experts
         from framework.deep_trading_policy import run_deep_trading
         try:
@@ -344,7 +384,7 @@ if __name__ == '__main__':
         with Experiment(profile,False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or "online_trading_policy") as run:
             run_online_trading(run,args)
         sys.exit(0)
-    if args.trading_policy:
+    if args.offline_trading_policy:
         from framework.trading_policy import run_trading_policy
         path=args.data or latest_dataset(Config().data_path)
         with Experiment(replace(profile,data_path=path,historical_days=args.days or None),False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or 'trading_policy') as run:
