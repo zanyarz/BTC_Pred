@@ -266,8 +266,8 @@ if __name__ == '__main__':
             folder=resolve(args.experiment_dir,args.rl_resume)
             if (folder/'trading_recovery.json').exists():
                 from framework.trading_recovery import recover
-                if any(t.startswith('--') and t.split('=')[0] not in ('--live-rl-recover','--experiment-dir') for t in sys.argv[1:]): raise ValueError('Trading recovery uses saved settings')
-                recover(args.experiment_dir,folder,args,profile); sys.exit(0)
+                if any(t.startswith('--') and t.split('=')[0] not in ('--live-rl-recover','--experiment-dir','--live-limit') for t in sys.argv[1:]): raise ValueError('Trading recovery uses saved settings')
+                recover(args.experiment_dir,folder,args,profile,limit_override=any(t.split('=')[0]=='--live-limit' for t in sys.argv[1:])); sys.exit(0)
             elif (folder/'online_config.json').exists():
                 args.rl_settings=read(folder/'online_config.json')['rl_settings']; args.online_resume=folder.name
             else:

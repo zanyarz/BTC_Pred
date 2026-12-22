@@ -190,12 +190,13 @@ number,description,command
 189,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
 190,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
 191,Recover adaptive RL or online trading session by ID,python main.py --live-rl-recover EXPERIMENT_ID
-192,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
-193,Help.,python main.py --help
-194,Regression tests.,python -m unittest discover -s test_utils -v
-195,Check installed Python package compatibility.,python -m pip check
-196,Save installed Python package versions.,python -m pip freeze > requirements.txt
-197,Export the Conda environment.,conda env export --no-builds > environment.yml
-198,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
-199,Display the command center and exit.,python main.py --manual
-200,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v
+192,Recover RL session with execution limit override,python main.py --live-rl-recover EXPERIMENT_ID --live-limit 10
+193,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
+194,Help.,python main.py --help
+195,Regression tests.,python -m unittest discover -s test_utils -v
+196,Check installed Python package compatibility.,python -m pip check
+197,Save installed Python package versions.,python -m pip freeze > requirements.txt
+198,Export the Conda environment.,conda env export --no-builds > environment.yml
+199,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
+200,Display the command center and exit.,python main.py --manual
+201,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v

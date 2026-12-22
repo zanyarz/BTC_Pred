@@ -13,7 +13,10 @@ def configure(run,args,kind,experts=(),cfg=None):
     value=dict(kind=kind,args=settings,experts=[e.identity for e in experts],cfg=cfg)
     path=run.path/'trading_recovery.json'
     if path.exists():
-        if read(path)!=value: raise ValueError('Trading recovery settings mismatch')
+        original=read(path)
+        # Duration is an invocation control, not a checkpoint identity.
+        for obj in (original,value): obj['args'].pop('live_limit',None)
+        if original!=value: raise ValueError('Trading recovery settings mismatch')
     else: run.save(path.name,value)
 
 
@@ -27,7 +30,7 @@ def checkpoint(run,agent,state,deep=False):
             np.savez_compressed(tmp/'replay.npz',**(dict(zip(('states','actions','rewards','next_states','done'),map(np.asarray,zip(*rows)))) if rows else {}))
             state=dict(state,agent=dict(steps=agent.steps,updates=agent.updates,rng=agent.rng.bit_generator.state))
         else: state=dict(state,agent=agent.dump())
-        state["csv_sizes"]={name:(run.path/name).stat().st_size if (run.path/name).exists() else 0 for name in (("trading_scores.csv",) if "accounts" in state else ("deep_rl_training.csv",))}
+        state["csv_sizes"]={name:(run.path/name).stat().st_size if (run.path/name).exists() else 0 for name in (("trading_scores.csv","trading_gaps.csv") if "accounts" in state else ("deep_rl_training.csv",))}
         (tmp/'state.json').write_text(json.dumps(state,allow_nan=False))
         tmp.rename(root/name)
         pointer=run.path/'trading_latest.json'; previous=read(pointer)['generation'] if pointer.exists() else None
@@ -42,7 +45,9 @@ def restore(run,agent=None):
     pointer=run.path/'trading_latest.json'
     if not pointer.exists(): return None
     folder=run.path/'trading_snapshots'/read(pointer)['generation']; state=read(folder/'state.json')
-    for name,size in state.get("csv_sizes",{}).items():
+    sizes=dict(state.get("csv_sizes",{}))
+    if "accounts" in state: sizes.setdefault("trading_gaps.csv",0)
+    for name,size in sizes.items():
         path=run.path/name
         if path.exists():
             if path.stat().st_size<size: raise ValueError("Trading log shorter than checkpoint")
@@ -60,11 +65,13 @@ def restore(run,agent=None):
     return state
 
 
-def recover(root,folder,args,profile):
+def recover(root,folder,args,profile,limit_override=False):
     from framework.experiment import Experiment
     from framework.live_ensemble import discover_experts
     saved=read(folder/'trading_recovery.json')
-    for k,v in saved['args'].items(): setattr(args,k,v)
+    for k,v in saved['args'].items():
+        if k!='live_limit' or not limit_override: setattr(args,k,v)
+    if args.live_limit<0: raise ValueError('Invalid live limit')
     experts=[]
     if saved['experts']:
         lookup={e.id:e for e in discover_experts(root)}

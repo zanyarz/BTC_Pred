@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V10.9 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V11.0 command builder. Generates commands only."""
 
 import csv
 
@@ -146,6 +146,7 @@ def build_command(action, v):
     if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
         if action=='Recover RL':
             a=['python','main.py']; add('rl_resume',required('rl_resume'))
+            if v['live_limit'].strip() and integer('live_limit')!=0: add('live_limit',integer('live_limit'))
         else:
             add('config',required('config'))
             if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
@@ -543,7 +544,8 @@ class Builder:
             r=ttk.Combobox(self.form,values=list(self.presets),state='readonly'); r.grid(row=0,column=0,columnspan=2,sticky='ew'); r.bind('<<ComboboxSelected>>',lambda e:self.vars['preset'].set(self.presets[r.get()])); f('preset','Editable command');
 
         elif a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
-            if a=='Recover RL': f('rl_resume','RL experiment ID')
+            if a=='Recover RL':
+                f('rl_resume','RL experiment ID'); f('live_limit','Limit override (0 = saved/default)')
             else:
                 f('config','Forecasting profile')
                 if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:

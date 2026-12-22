@@ -28,6 +28,23 @@ def settle(account, action, current, following, settings):
     return (equity/old-1)*100 if old else 0.
 
 
+def reconcile_gap(accounts, pending, last, end, current, settings):
+    """Mark the last committed paper action to the new close; never train on a gap."""
+    elapsed=(end-last)//60
+    if elapsed<=settings['minutes'] or (end-last)%(settings['minutes']*60):
+        raise ValueError('Invalid recovery gap')
+    previous,_,actions=pending
+    rows=[]
+    for k,a in actions.items():
+        old=accounts[k]['equity']
+        settle(accounts[k],a,previous,current,dict(settings,minutes=elapsed))
+        rows.append(dict(policy=k,decision_close=last,recovery_close=end,
+                         missed_boundaries=elapsed//settings['minutes']-1,
+                         action=a,previous_price=previous,price=current,
+                         equity_before=old,equity=accounts[k]['equity']))
+    return rows
+
+
 def completed_frame(end, minutes, fetch=candles, history=1):
     # Two full decision bars plus sufficient causal feature warmup.
     start = end - max((history+1)*minutes, (history-1)*minutes+300)*60
@@ -84,6 +101,9 @@ def run_online_trading(run,args,experts=(),cfg=None):
     provider=ask_price_api(load_price_apis(), not args.no_live_plot, (saved or {}).get('chart_provider'))
     run.logger.info('Actual chart price provider: %s (display only)',provider[0])
     first_end=last+minutes*60 if last is not None else (int(time.time())//(minutes*60)+1)*minutes*60
+    # After a missed close, wait for a new decision boundary rather than backdate a trade.
+    if last is not None and int((time.time()-5)//(minutes*60))*minutes*60>first_end:
+        first_end=(int(time.time())//(minutes*60)+1)*minutes*60
     run.logger.info('Waiting for decision close %s; live monitoring starts now',pd.to_datetime(first_end,unit='s',utc=True))
     deadline=time.monotonic()+args.live_limit*60 if args.live_limit else float('inf')
     display_times=[]; display_prices=[]
@@ -154,6 +174,15 @@ def run_online_trading(run,args,experts=(),cfg=None):
             pos=accounts['rl']['position']
             return str((bucket(ret),pos)) if cfg is None else make_state(history,pos,cfg)
         if agent is None: agent=DeepAgent(len(features)+1,cfg)
+        if pending is not None and end>last+minutes*60:
+            for row in reconcile_gap(accounts,pending,last,end,current,settings):
+                append(run.path/'trading_gaps.csv',row)
+            run.logger.warning('Recovery gap | previous=%d | resumed=%d | no RL transition',last,end)
+            pending=None
+            run.save('trading_summary.json',{k:dict(return_pct=100*(v['equity']-1),drawdown_pct=100*(1-v['equity']/v['peak']),**v) for k,v in accounts.items()})
+            if accounts['rl']['done']:
+                checkpoint(run,agent,dict(accounts=accounts,count=count,last=end,pending=None,width=len(features)+1,chart_provider=provider[0]),deep=cfg is not None)
+                return dict(end=end,current=current,settled=None,actions=None,accounts=copy.deepcopy(accounts),terminal=True,duration=time.monotonic()-started)
         if pending is not None:
             previous,old_state,actions=pending
             reward=None
@@ -238,7 +267,7 @@ def run_online_trading(run,args,experts=(),cfg=None):
             elif worker.job is None:
                 end=int((time.time()-5)//(minutes*60))*minutes*60
                 if end>=first_end and published_last!=end:
-                    if published_last is not None and end!=published_last+minutes*60:
+                    if published_last is not None and end!=published_last+minutes*60 and not (saved is not None and generation==saved['count']):
                         raise RuntimeError('Missed decision boundary; stopping rather than inventing trades')
                     run.logger.info('Submitting trading generation %d | close=%d',generation+1,end)
                     worker.submit(work,end)

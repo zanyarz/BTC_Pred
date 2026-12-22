@@ -20,6 +20,14 @@ class OnlineTradingTests(unittest.TestCase):
             _,r,_=env.step(a)
             self.assertAlmostEqual(settle(account,a,p,q,settings),r)
             self.assertAlmostEqual(account['equity'],env.equity)
+    def test_gap_reconciliation(self):
+        from framework.online_trading_policy import reconcile_gap
+        accounts={'rl':dict(equity=1.,peak=1.,position=0,done=False)}
+        settings=dict(minutes=5,fee_bps=5.,slippage_bps=2.,funding_bps=8.,drawdown_limit=.5)
+        rows=reconcile_gap(accounts,(100,None,{'rl':1}),0,900,110,settings)
+        self.assertAlmostEqual(accounts['rl']['equity'],1.1-.0007-.0008*15/480)
+        self.assertEqual(rows[0]['missed_boundaries'],2)
+        self.assertEqual(accounts['rl']['position'],1)
     def test_drawdown(self):
         a=dict(equity=1.,peak=1.,position=0,done=False)
         settle(a,1,100,80,dict(minutes=1,fee_bps=5,slippage_bps=2,funding_bps=1,drawdown_limit=.1))
