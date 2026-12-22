@@ -1,5 +1,5 @@
 number,description,command
-1,Activate the existing Apple Silicon Python environment.,conda activate tf-arm
+1,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
 2,Help.,python main.py --help
 3,Regression tests.,python -m unittest discover -s test_utils -v
 4,Interactive default.,python main.py
@@ -188,3 +188,7 @@ number,description,command
 189,Deep RL temporal profile dqn03,python main.py --deep-trading-policy --rl-config dqn03 --deep-rl-episodes 2
 190,Deep RL temporal profile dqn04,python main.py --deep-trading-policy --rl-config dqn04 --deep-rl-episodes 2
 191,Deep RL temporal profile dqn05,python main.py --deep-trading-policy --rl-config dqn05 --deep-rl-episodes 2
+192,"Online Deep RL LSTM (dqn02); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn02 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn02
+193,"Online Deep RL Conventional Attention (dqn03); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn03 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn03
+194,"Online Deep RL Unified Attention (dqn04); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn04 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn04
+195,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
