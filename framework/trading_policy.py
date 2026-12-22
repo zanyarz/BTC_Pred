@@ -41,33 +41,35 @@ def run_trading_policy(frame,run,args):
     plot_trading(run.path, prices[split:], episode_rewards, histories, results, title, subtitle, timestamps=completed.index[split:])
     run.logger.info('Trading dashboard: %s', run.path/'trading_dashboard.png')
 
-def plot_trading(path, prices, episode_rewards, histories, results, title=None, subtitle=None, timestamps=None, timestamp_label="UTC bar opening time", live=False, windows=None, decisions=None):
+def plot_trading(path, prices, episode_rewards, histories, results, title=None, subtitle=None, timestamps=None, timestamp_label="UTC bar opening time", live=False, windows=None, decisions=None, analytics=True):
     import matplotlib.pyplot as plt
     import numpy as np
-    fig, axes = windows[0] if windows else plt.subplots(3, 2, num=title or f'Offline RL Trading Policy Analytics - Exp. Name: {path.name}', figsize=(15,10), layout='constrained')
-    ax=axes.ravel()
-    for a in ax: a.clear()
-    fig.suptitle((title or f'Offline RL Trading Policy Analytics (Tabular Q-learning) - Exp. Name: {path.name}') + ('\n' + subtitle if subtitle else ''), fontsize=12)
-    ax[0].plot(range(1,len(episode_rewards)+1),episode_rewards,marker='o',markersize=3)
-    ax[0].set(title='Settled transition reward' if live else 'Training episode reward',xlabel='Transition' if live else 'Episode',ylabel='Reward (%)' if live else 'Sum of step rewards (%)')
-    for name,rows in histories.items():
-        if not rows: continue
-        bars,equity,dd,_=zip(*rows); equity=np.asarray(equity)
-        ax[1].plot(bars,equity,label=name); ax[2].plot(bars,100*(equity-1),label=name); ax[3].plot(bars,dd,label=name)
-    for i,panel_title,ylabel in [(1,'Test equity','Equity (initial = 1)'),(2,'Cumulative return','Return (%)'),(3,'Drawdown','Drawdown (%)')]:
-        ax[i].set(title=panel_title.replace('Test','Live') if live else panel_title,xlabel='Live bar' if live else 'Test bar',ylabel=ylabel); ax[i].legend()
     decision_rows = decisions if decisions is not None else [(bar-1,a) for bar,_,_,a in histories['rl'] if a is not None]
-    ax[4].plot(range(len(prices)),prices,color='gray',label='BTC close')
-    for action,label,marker,color in [(0,'Flat','o','gray'),(1,'Long','^','green'),(2,'Short','v','red')]:
-        indices=[i for i,a in decision_rows if a==action]
-        ax[4].scatter(indices,[prices[i] for i in indices],label=label,marker=marker,color=color,s=25)
-    ax[4].set(title='RL decisions at decision close',xlabel='Live bar' if live else 'Test bar',ylabel='BTC price (USD)'); ax[4].legend()
-    names=list(results); x=np.arange(len(names))
-    ax[5].bar(x-.18,[results[n]['return_pct'] for n in names],.36,label='Return (%)')
-    ax[5].bar(x+.18,[results[n]['max_drawdown_pct'] for n in names],.36,label='Max drawdown (%)')
-    ax[5].set_xticks(x,names); ax[5].set_title('Live performance' if live else 'Final test performance'); ax[5].legend()
-    for a in ax: a.grid(alpha=.2)
-    fig.savefig(path/'trading_dashboard.png',dpi=150)
+    fig=axes=None
+    if analytics:
+        fig, axes = windows[0] if windows else plt.subplots(3, 2, num=title or f'Offline RL Trading Policy Analytics - Exp. Name: {path.name}', figsize=(15,10), layout='constrained')
+        ax=axes.ravel()
+        for a in ax: a.clear()
+        fig.suptitle((title or f'Offline RL Trading Policy Analytics (Tabular Q-learning) - Exp. Name: {path.name}') + ('\n' + subtitle if subtitle else ''), fontsize=12)
+        ax[0].plot(range(1,len(episode_rewards)+1),episode_rewards,marker='o',markersize=3)
+        ax[0].set(title='Settled transition reward' if live else 'Training episode reward',xlabel='Transition' if live else 'Episode',ylabel='Reward (%)' if live else 'Sum of step rewards (%)')
+        for name,rows in histories.items():
+            if not rows: continue
+            bars,equity,dd,_=zip(*rows); equity=np.asarray(equity)
+            ax[1].plot(bars,equity,label=name); ax[2].plot(bars,100*(equity-1),label=name); ax[3].plot(bars,dd,label=name)
+        for i,panel_title,ylabel in [(1,'Test equity','Equity (initial = 1)'),(2,'Cumulative return','Return (%)'),(3,'Drawdown','Drawdown (%)')]:
+            ax[i].set(title=panel_title.replace('Test','Live') if live else panel_title,xlabel='Live bar' if live else 'Test bar',ylabel=ylabel); ax[i].legend()
+        ax[4].plot(range(len(prices)),prices,color='gray',label='BTC close')
+        for action,label,marker,color in [(0,'Flat','o','gray'),(1,'Long','^','green'),(2,'Short','v','red')]:
+            indices=[i for i,a in decision_rows if a==action]
+            ax[4].scatter(indices,[prices[i] for i in indices],label=label,marker=marker,color=color,s=25)
+        ax[4].set(title='RL decisions at decision close',xlabel='Live bar' if live else 'Test bar',ylabel='BTC price (USD)'); ax[4].legend()
+        names=list(results); x=np.arange(len(names))
+        ax[5].bar(x-.18,[results[n]['return_pct'] for n in names],.36,label='Return (%)')
+        ax[5].bar(x+.18,[results[n]['max_drawdown_pct'] for n in names],.36,label='Max drawdown (%)')
+        ax[5].set_xticks(x,names); ax[5].set_title('Live performance' if live else 'Final test performance'); ax[5].legend()
+        for a in ax: a.grid(alpha=.2)
+        fig.savefig(path/'trading_dashboard.png',dpi=150)
     # The environment records the resulting bar; the decision occurs one bar earlier.
     main_title=(title or f'Offline RL Trading Policy Analytics - Exp. Name: {path.name}').replace(' Analytics','')
     main, price_ax=windows[1] if windows else plt.subplots(num=main_title,figsize=(14,6),layout='constrained')
@@ -84,7 +86,8 @@ def plot_trading(path, prices, episode_rewards, histories, results, title=None, 
     if timestamps is not None: main.autofmt_xdate()
     main.savefig(path/'trading_price.png',dpi=150)
     if live:
-        for window in (fig,main): window.canvas.draw_idle()
+        for window in (fig,main):
+            if window is not None: window.canvas.draw_idle()
         plt.pause(.01)
     else: plt.show(block=True)
     return ((fig,axes),(main,price_ax))

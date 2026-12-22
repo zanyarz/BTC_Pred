@@ -5,7 +5,7 @@ import numpy as np
 import requests
 import pandas as pd
 from pathlib import Path
-from framework.live import candles,make_features,reconstruct,forecast_chart,ask_price_api,load_price_apis,fetch_chart_price
+from framework.live import candles,make_features,reconstruct,forecast_chart,draw,ask_analytics,ask_price_api,load_price_apis,fetch_chart_price
 from framework.registry import read,digest
 from framework.data_loader import load_data,COLUMNS
 from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance
@@ -266,6 +266,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     state['objectives']=objectives
     run.save('online_objectives.json',objectives)
     run.logger.info('Online objectives | %s',json.dumps(objectives))
+    analytics = ask_analytics(not args.no_live_plot)
     provider = ask_price_api(load_price_apis(), not args.no_live_plot, state.get("chart_provider"))
     state["chart_provider"] = provider[0]
     run.logger.info("Actual chart price provider: %s (display only)", provider[0])
@@ -288,7 +289,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             st['forecast_rl']=forecast_rl.agent.dump(); st['control_rl']=control_rl.dump()
         commit(run,frame,[SimpleNamespace(model=m) for m in saved_models],saved_fusion,st)
     run.save('online_config.json',settings); checkpoint(frame,state)
-    worker=TrainingWorker(); session=requests.Session(); fig=None; initial_issued=state['issued']; scored=[]; observations=[]; failed=False; submitted_at=None; deferred_candle=False; missed_cycles=0
+    worker=TrainingWorker(); session=requests.Session(); fig=None; dashboard=axes=None; initial_issued=state['issued']; scored=[]; observations=[]; failed=False; submitted_at=None; deferred_candle=False; missed_cycles=0
     if not args.no_live_plot:
         import matplotlib.pyplot as plt
         exp_name = getattr(run, 'exp_name', None) or getattr(run, 'id', 'Unnamed')
@@ -298,7 +299,15 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         title = f"{prefix} {kind} | {method.title()} | {mode.title()} | Scope: {scope.title()} | Exp. Name: {exp_name}"
         if short_id and exp_name != getattr(run, 'id', None):
             title += f" [{short_id}]"
-        plt.ion(); fig,ax=plt.subplots(num=title,figsize=(12,5)); fig.show()
+        plt.ion()
+        if analytics:
+            dashboard,axes=plt.subplots(4,2,num=title+" Analytics",figsize=(14,10))
+            dashboard.subplots_adjust(hspace=.65,wspace=.32)
+            dashboard.show()
+        fig,ax=plt.subplots(num=title,figsize=(12,5))
+        fig.show()
+        plt.show(block=False)
+        fig.canvas.flush_events()
     def fx(prices,current): return ((np.asarray(prices)/current-1-fs['center'])/np.asarray(fs['scale'])).astype('float32')
     def work(batches,rows,snapshot,st):
         started=time.monotonic()
@@ -319,6 +328,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         while True:
             tick=time.monotonic()
             if fig is not None and not plt.fignum_exists(fig.number): break
+            if dashboard is not None and not plt.fignum_exists(dashboard.number): dashboard=axes=None
             try: result=worker.poll()
             except Exception:
                 failed=True; run.logger.exception('Training failed; serving last committed generation; restart to recover optimizer state'); result=None
@@ -416,12 +426,13 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                         observe(state['lr_scores'][expert_indices[r['model_id']]],r['predicted'],current,r['current'])
                         append(run.path/'expert_scores.csv',dict(r,actual=current,actual_utc=issue))
                 state['expert_pending']=remaining
-                prices=[]
+                prices=[]; max_feature=0.
                 for e in experts:
                     f=make_features(live,e.cfg.feature_set)
                     if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch')
                     x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
                     if not np.isfinite(x).all(): raise ValueError('Invalid features')
+                    max_feature=max(max_feature,float(np.max(np.abs(x))))
                     raw=float(np.asarray(device_call('online inference', e.model, model_inputs(e.model, x[None,:]),training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
                 p=prices[0] if method=='individual' else mean_price(prices,[e.cfg.horizon for e in experts],horizon,current) if method=='mean' else current*(1+float(np.asarray(device_call('online inference', fusion, model_inputs(fusion, fx(prices,current)[None,:]),training=False)).reshape(-1)[0])*fs['target_scale']+fs['target_center'])
                 if not np.isfinite([p,*prices]).all() or min(p,*prices)<=0: raise ValueError('Invalid prediction')
@@ -447,7 +458,18 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     if fig is not None:
                         ax.clear(); forecast_chart(ax,pd.DataFrame(observations),scored[-300:],state['pending'],minutes=max(15,horizon))
                         if method!='individual': info_box(ax,row,experts,method,horizon)
+                        fig.tight_layout()
                         fig.canvas.draw_idle()
+                        fig.canvas.flush_events()
+                        if dashboard is not None:
+                            try:
+                                # Display-only metadata; preserve existing CSV and checkpoint schemas.
+                                def diagnostic(r):
+                                    return dict(r,bias_correction_usd=r['bias_corrected']-r['predicted'],poll_seconds=POLL_SECONDS,max_abs_normalized_feature=r.get('max_abs_normalized_feature',float('nan')))
+                                raw,bias,persist=state['sums']
+                                draw(dashboard,axes,[diagnostic(r) for r in scored[-300:]],diagnostic(dict(row,max_abs_normalized_feature=max_feature)),state['total'],np.array([raw,bias,raw,persist]),len(state['pending']),frame=pd.DataFrame(observations).drop(columns=['ChartPrice','ChartTimestamp','ChartProvider'],errors='ignore'),pending_rows=[diagnostic(r) for r in state['pending']])
+                            except Exception:
+                                run.logger.warning('Online analytics update failed',exc_info=True)
                 run.logger.info('Generation %d | inference cycle %.3fs | training active %s',state['generation'],time.monotonic()-tick,worker.job is not None)
                 if args.live_limit and state['issued']-initial_issued>=args.live_limit: break
             except (ValueError,KeyError,requests.RequestException) as exc: run.logger.warning('Observation deferred: %s',exc)
@@ -471,4 +493,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
                 if control_rl: state['control_transition']=st['control_transition']
             if not failed: checkpoint(frame,state)
+        if dashboard is not None:
+            try: dashboard.savefig(run.path/'live_dashboard.png',dpi=120)
+            except Exception: run.logger.warning('Online analytics save failed',exc_info=True)
+            finally: plt.close(dashboard)
         if fig is not None: plt.close(fig)

@@ -7,7 +7,7 @@ from framework.async_training import TrainingWorker
 import numpy as np
 import pandas as pd
 from framework.rl_agent import Agent, bucket
-from framework.live import candles, append, make_features, reconstruct, ask_price_api, load_price_apis, fetch_chart_price
+from framework.live import candles, append, make_features, reconstruct, ask_analytics, ask_price_api, load_price_apis, fetch_chart_price
 from framework.device import device_call, model_inputs
 from framework.deep_trading_policy import market_rows, input_features
 
@@ -80,6 +80,7 @@ def run_online_trading(run,args,experts=(),cfg=None):
             if pending is not None: pending[1]=np.asarray(pending[1],dtype=np.float32)
         if accounts["rl"]["done"]: return
     # Start at the next boundary, not a historical close preceding launch.
+    analytics=ask_analytics(not args.no_live_plot)
     provider=ask_price_api(load_price_apis(), not args.no_live_plot, (saved or {}).get('chart_provider'))
     run.logger.info('Actual chart price provider: %s (display only)',provider[0])
     first_end=last+minutes*60 if last is not None else (int(time.time())//(minutes*60)+1)*minutes*60
@@ -95,7 +96,9 @@ def run_online_trading(run,args,experts=(),cfg=None):
         subtitle=f"BTC/USD | {minutes}-minute bars | {mode} | Experiment ID: {run.path.name}"
         def draw(snapshot):
             results={k:dict(return_pct=100*(v["equity"]-1),max_drawdown_pct=chart["max_dd"][k]) for k,v in snapshot.items()}
-            chart["windows"]=plot_trading(run.path,chart["prices"],chart["rewards"],chart["histories"],results,title,subtitle,timestamps=chart["timestamps"],timestamp_label="UTC decision close",live=True,windows=chart["windows"],decisions=chart["decisions"])
+            if chart["windows"] and chart["windows"][0][0] is not None and not plt.fignum_exists(chart["windows"][0][0].number):
+                chart["windows"]=( (None,None),chart["windows"][1])
+            chart["windows"]=plot_trading(run.path,chart["prices"],chart["rewards"],chart["histories"],results,title,subtitle,timestamps=chart["timestamps"],timestamp_label="UTC decision close",live=True,windows=chart["windows"],decisions=chart["decisions"],analytics=analytics and (not chart["windows"] or chart["windows"][0][0] is not None))
             refresh_price()
         def refresh_price():
             ax=chart['windows'][1][1]
@@ -214,7 +217,7 @@ def run_online_trading(run,args,experts=(),cfg=None):
         return result['terminal']
     try:
         while True:
-            if chart and chart['windows'] and any(not plt.fignum_exists(w[0].number) for w in chart['windows']): break
+            if chart and chart['windows'] and not plt.fignum_exists(chart['windows'][1][0].number): break
             result=worker.poll()
             if result is not None and publish(result): break
             if monitor is not None:
@@ -249,4 +252,4 @@ def run_online_trading(run,args,experts=(),cfg=None):
         result=worker.poll()
         if result is not None:
             # Do not recreate closed windows during shutdown.
-            if not chart or not chart['windows'] or all(plt.fignum_exists(w[0].number) for w in chart['windows']): publish(result)
+            if not chart or not chart['windows'] or plt.fignum_exists(chart['windows'][1][0].number): publish(result)

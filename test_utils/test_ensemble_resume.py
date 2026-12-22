@@ -21,8 +21,10 @@ class EnsembleResumeTests(unittest.TestCase):
         with TemporaryDirectory() as d:
             with Experiment(Config(),False,d) as run: folder=run.id
             with Experiment(Config(),False,d,resume_id=folder) as run:
-                with patch('framework.live_ensemble.fetch_developing',side_effect=KeyboardInterrupt), patch('framework.live_ensemble.ask_analytics',side_effect=AssertionError), patch('framework.live_ensemble.ask_price_api',side_effect=AssertionError):
+                with patch('framework.live_ensemble.fetch_developing',side_effect=KeyboardInterrupt), patch('framework.live_ensemble.ask_analytics',return_value=False) as analytics, patch('framework.live_ensemble.ask_price_api',return_value=('Bitstamp','https://example.com','last')) as provider:
                     run_live_ensemble([expert],NS(horizon=5),run,60,2,'mean',d,plot=False,recovery=state,saved_config={'poll':5,'analytics':False})
+                analytics.assert_called_once_with(False)
+                self.assertEqual(provider.call_args.args[2],'Bitstamp')
                 import json
                 restored=json.loads((run.path/'live_state.json').read_text())
                 for k in ('identity','last','pending','history','issued','matured','sums','native_pending','native_stats','expired'): self.assertEqual(restored[k],state[k])

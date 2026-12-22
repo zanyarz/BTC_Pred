@@ -1,6 +1,10 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V10.3
+# BTC OHLCV Research Framework (with Unified Attention) - V10.5
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
+
+V10.5 adds optional analytics dashboards to online forecasting and online trading, and consistent dashboard prompts on ensemble recovery.
+
+V10.4 adds shared numbered selection of completed offline forecasting models across all four individual live modes when `--model-id` is omitted. Explicit IDs and recovery retain their existing behavior.
 
 V10.3 standardizes all seven live forecasting modes on in-place recovery: the selected experiment ID, name and directory are retained. Fresh sessions still allocate new IDs using existing prefixes. Stop the original process before recovery. Existing segments are not merged or renamed. CSV logs append; status and summary files reflect the latest invocation. Runtime validation is pending.
 
@@ -394,12 +398,12 @@ Calibration is validation-only; use `--calibration-window 120 --calibration-mini
 ### 4.1. Individual live inference
 
 ```bash
-python main.py --config run01 --live
+python main.py --live
 python main.py --live --model-id MODEL_ID
 python main.py --live --model-id MODEL_ID --live-limit 3 --no-live-plot
 ```
 
-Select a display price provider when prompted. The model uses saved preprocessing and target scaling; display providers do not replace Bitstamp model inputs and scoring. Live calibration is automatic. The live dashboard displays actual, raw and calibrated forecasts at their proper target timestamps. `--live-limit` counts issued forecasts, not matured scores; zero means unlimited. Stop with Ctrl+C or close the figure.
+All four individual modes (`--live`, `--live-online`, `--live-adaptive`, `--live-online-adaptive`) offer a numbered list of completed loadable models in `experiments/offline/` when no model ID is supplied. Enter selects the first model; invalid choices are retried. Explicit IDs and recovery bypass the menu. Noninteractive runs with multiple models require an explicit ID. Select a display price provider when prompted. The model uses saved preprocessing and target scaling; display providers do not replace Bitstamp model inputs and scoring. Live calibration is automatic. The live dashboard displays actual, raw and calibrated forecasts at their proper target timestamps. `--live-limit` counts issued forecasts, not matured scores; zero means unlimited. Stop with Ctrl+C or close the figure.
 
 ### 4.2. Static ensemble inference
 

@@ -192,3 +192,7 @@ number,description,command
 193,"Online Deep RL Conventional Attention (dqn03); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn03 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn03
 194,"Online Deep RL Unified Attention (dqn04); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn04 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn04
 195,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
+196,Interactive single offline model selection: live,python main.py --live
+197,Interactive single offline model selection: live-online,python main.py --live-online
+198,Interactive single offline model selection: live-adaptive,python main.py --live-adaptive
+199,Interactive single offline model selection: live-online-adaptive,python main.py --live-online-adaptive

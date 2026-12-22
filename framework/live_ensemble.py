@@ -16,12 +16,13 @@ from framework.registry import read, digest, SUITE_REPORT_DIR
 
 
 @on_device('model loading')
-def discover_experts(root):
+def discover_experts(root, *, offline_only=False):
     from framework.model import get_builder
     from tensorflow import keras
     experts=[]
     from framework.experiment_paths import folders
-    for path in sorted(p/'model.keras' for p in folders(root) if (p/'model.keras').is_file()):
+    for path in sorted(p/'model.keras' for p in folders(root) if (p/'model.keras').is_file()
+                       and (not offline_only or p.parent == Path(root)/'offline')):
         folder=path.parent
         if folder.name == SUITE_REPORT_DIR: continue
         try:
@@ -133,7 +134,16 @@ def info_box(ax,row,experts,method,horizon):
     lines=[f'{method.title()} ensemble | {horizon} min']
     for e,p in zip(experts,prices):
         lines.append(f'{e.label} ({e.cfg.horizon}m): ${p:,.2f}')
-    ax.text(.99,.98,'\n'.join(lines),transform=ax.transAxes,ha='right',va='top',fontsize=max(5,min(9,100/(len(lines)+1))),bbox=dict(boxstyle='round',facecolor='white',edgecolor='gray',alpha=.9),color='black',zorder=20)
+    # Stack the expert information below the chart legend.
+    x, y = .02, .98
+    legend = ax.get_legend()
+    if legend is not None:
+        renderer = ax.figure.canvas.get_renderer()
+        bounds = legend.get_window_extent(renderer)
+        bounds = bounds.transformed(ax.transAxes.inverted())
+        x = bounds.x0
+        y = bounds.y0 - .025
+    ax.text(x,y,'\n'.join(lines),transform=ax.transAxes,ha='left',va='top',fontsize=max(5,min(9,100/(len(lines)+1))),bbox=dict(boxstyle='round',facecolor='white',edgecolor='gray',alpha=.9),color='black',zorder=20)
 
 
 STRATEGIES=('architectural','temporal','hybrid')
@@ -202,9 +212,10 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
         engine.native_pending=recovery["native_pending"]; engine.native_stats=recovery["native_stats"]
         observations.extend(recovery["observations"]); expired=recovery["expired"]
         poll=saved_config["poll"]
-        analytics=plot and saved_config["analytics"]
-        provider,provider_url,provider_path=next((p for p in load_price_apis() if p[0]==recovery["chart_provider"]), (None,None,None))
-        if provider is None: raise ValueError("Saved chart provider unavailable")
+        analytics=ask_analytics(plot)
+        provider,provider_url,provider_path=ask_price_api(
+            load_price_apis(), plot, recovery.get("chart_provider")
+        )
     else:
         analytics=ask_analytics(plot)
         provider,provider_url,provider_path=ask_price_api(load_price_apis(),plot)

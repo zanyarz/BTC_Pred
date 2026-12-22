@@ -196,7 +196,7 @@ if __name__ == '__main__':
     modes.add_argument('--load', action='store_true')
     modes.add_argument('--resume', action='store_true')
     p.add_argument('--evaluate', choices=['validation','test'], help='Evaluate saved model; test is reserved for final assessment')
-    p.add_argument('--model-id', help='Select exact compatible experiment ID for evaluation')
+    p.add_argument('--model-id', help='Select exact experiment ID; individual live modes prompt when omitted')
     p.add_argument('--update-data', action='store_true', help='Create updated immutable dataset snapshot')
     p.add_argument('--buffer-minutes', type=int, default=10)
     p.add_argument("--calibrate", action="store_true")
@@ -368,7 +368,7 @@ if __name__ == '__main__':
             from framework.live_online_adaptive import run_live_online_adaptive as run_live_online
             from framework.live_ensemble_adaptive import run_live_ensemble_adaptive as run_live_ensemble_online
         try:
-            experts=discover_experts(args.experiment_dir)
+            experts=discover_experts(args.experiment_dir, offline_only=True) if args.live_online and not args.model_id else discover_experts(args.experiment_dir)
             if args.live_ensemble_online:
                 if args.model_id: raise ValueError('Use --ensemble-models')
                 explicit_horizon=args.online_resume or 'horizon' in explicit
@@ -380,12 +380,9 @@ if __name__ == '__main__':
                 if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
                 if args.model_id: experts=[e for e in experts if e.id==args.model_id]
                 if not experts: raise ValueError('No matching expert')
-                if len(experts)>1:
-                    if not sys.stdin.isatty(): raise ValueError('Specify --model-id')
-                    for i,e in enumerate(experts,1): print(i,e.id)
-                    i=int(input('Expert number [1]: ').strip() or '1')
-                    if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
-                    experts=[experts[i-1]]
+                if not args.model_id:
+                    from framework.model_selection import choose_individual
+                    experts=[choose_individual(experts)]
                 args.online_scope=choose_scope('individual',args.online_scope)
                 with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,category='online',resume_id=args.online_resume,exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
                     run_live_online(experts[0],run,args)
@@ -443,19 +440,11 @@ if __name__ == '__main__':
     if args.live:
         if any((args.evaluate,args.train,args.resume,args.from_scratch,args.update_data,args.prepare,args.plot,args.calibrate)): p.error("Live mode is separate")
         args.load=True
-    if args.live_adaptive and not args.model_id:
+    if args.live and not args.model_id:
         from framework.live_ensemble import discover_experts
+        from framework.model_selection import choose_individual
         try:
-            experts = discover_experts(args.experiment_dir)
-            if len(experts) > 1:
-                if not sys.stdin.isatty(): raise ValueError('Specify --model-id')
-                for i, expert in enumerate(experts, 1): print(i, expert.id)
-                index = int(input('Expert number [1]: ').strip() or '1')
-                if not 1 <= index <= len(experts): raise ValueError('Invalid expert number')
-                args.model_id = experts[index-1].id
-            else:
-                args.model_id = experts[0].id
-            del experts
+            args.model_id = choose_individual(discover_experts(args.experiment_dir, offline_only=True)).id
         except ValueError as exc: p.error(str(exc))
         except (EOFError, KeyboardInterrupt): sys.exit(130)
     if args.live_limit<0: p.error("Invalid live limit")
