@@ -28,19 +28,19 @@ From raw market data to continuously adapting deep learning models — one integ
 
 After cloning the repository, install and activate the appropriate environment (see Installation). Then follow this recommended research path. The graphical Command Builder and Terminal Command Center list operations in the same order.
 
-| Stage | Operation | Example command |
-|---|---|---|
-| 01 | Download initial data | `python data/DL_BTC_Data.py` |
-| 01 | Update, inspect and prepare | `python main.py --update-data`; `python main.py --days 0`; `python main.py --config run01 --prepare` |
-| 02 | Offline training and suites | `python main.py --config run01 --from-scratch`; `python main.py --suite --suite-configs run01 run02` |
-| 02 | Continue offline training | `python main.py --resume --model-id EXPERIMENT_ID` |
-| 03 | Evaluate, calibrate and visualize | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` |
-| 03 | Rank and sift offline experiments | `python main.py --sift` |
-| 04 | Individual forecasting | `python main.py --live`; `python main.py --live-online`; `python main.py --live-adaptive`; `python main.py --live-online-adaptive` |
-| 05 | Ensemble forecasting | `python main.py --live-ensemble`; `python main.py --live-ensemble-online`; `python main.py --live-ensemble-adaptive` |
-| 06 | Classical RL trading | `python main.py --offline-trading-policy`; `python main.py --online-trading-policy` |
-| 07 | Deep RL trading | `python main.py --offline-deep-trading-policy`; `python main.py --online-deep-trading-policy` |
-| 08 | Recover existing sessions | `python main.py --live-resume EXPERIMENT_ID`; `python main.py --online-resume EXPERIMENT_ID`; `python main.py --rl-resume EXPERIMENT_ID` |
+| Stage | Operation | Offline | Online |
+|---|---|---|---|
+| 01 | Download initial data | `python data/DL_BTC_Data.py` | — |
+| 01 | Update, inspect and prepare | `python main.py --update-data`; `python main.py --days 0`; `python main.py --config run01 --prepare` | — |
+| 02 | Offline training and suites | `python main.py --config run01 --from-scratch`; `python main.py --suite --suite-configs run01 run02` | — |
+| 02 | Continue offline training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
+| 03 | Evaluate, calibrate and visualize | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` | — |
+| 03 | Rank and sift offline experiments | `python main.py --sift` | — |
+| 04 | Individual forecasting | — | `python main.py --live`; `python main.py --live-online`; `python main.py --live-adaptive`; `python main.py --live-online-adaptive` |
+| 05 | Ensemble forecasting | — | `python main.py --live-ensemble`; `python main.py --live-ensemble-online`; `python main.py --live-ensemble-adaptive` |
+| 06 | Classical RL trading | `python main.py --offline-trading-policy` | `python main.py --online-trading-policy` |
+| 07 | Deep RL trading | `python main.py --offline-deep-trading-policy` | `python main.py --online-deep-trading-policy` |
+| 08 | Recover existing sessions | — | `python main.py --live-resume EXPERIMENT_ID`; `python main.py --online-resume EXPERIMENT_ID`; `python main.py --rl-resume EXPERIMENT_ID` |
 
 Stages 01–03 establish the dataset and trained forecasting models. Stages 04–07 are alternative research branches, not mandatory sequential dependencies. Market-only Deep RL can operate without forecasting experts. Forecast-assisted trading requires compatible trained experts. Learned ensemble fusion requires its existing training prerequisites. Use validation for model selection and reserve the test partition for final evaluation. Sifting can delete experiments after confirmation. Recovery restores an existing session rather than starting a new research stage.
 
