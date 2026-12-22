@@ -2,22 +2,6 @@
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
-V10.8 organizes the graphical Command Builder and Terminal Command Center in research execution order, starting with the initial dataset downloader. No learning or CLI semantics change.
-
-V10.7 synchronizes interactive Deep RL profile selection, the command builder and command reference, and documents optional offline Deep RL analytics and display-only spot quotes. Offline classical RL visualization remains unchanged.
-
-V10.6 renames the two offline trading CLI operations to `--offline-trading-policy` and `--offline-deep-trading-policy`. The former flag names are retired; online flags, experiment IDs and trading algorithms are unchanged.
-
-V10.5 adds optional analytics dashboards to online forecasting and online trading, and consistent dashboard prompts on ensemble recovery.
-
-V10.4 adds shared numbered selection of completed offline forecasting models across all four individual live modes when `--model-id` is omitted. Explicit IDs and recovery retain their existing behavior.
-
-V10.3 standardizes all seven live forecasting modes on in-place recovery: the selected experiment ID, name and directory are retained. Fresh sessions still allocate new IDs using existing prefixes. Stop the original process before recovery. Existing segments are not merged or renamed. CSV logs append; status and summary files reflect the latest invocation. Runtime validation is pending.
-
-V10.2 adds single-input container compatibility for direct Keras inference and online training, including saved Functional models. Runtime validation of this fix is pending.
-
-V10.1 is a documentation and command-reference synchronization release for V10.0: five configurable offline/online Double DQN architectures, causal temporal evaluation and updated environment profiles. Stage 1 passed 134 regression tests and Stage 2 passed 12 targeted tests; final full regression, online temporal learning/recovery and non-Mac platform validation remain pending.
-
 ## Framework at a glance
 
 From raw market data to continuously adapting deep learning models — one integrated research pipeline.
@@ -805,6 +789,20 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
-### Online trading session recovery (V9.7)
+## Latest Version History
 
-Stop the original process, then use `python main.py --rl-resume EXPERIMENT_ID`. The two online trading modes restore the committed agent, accounts, pending action, decision cursor and original settings. Double DQN also restores its selected architecture/configuration, optimizer, target network, replay buffer, counters and agent RNG state. Temporal pending states and replay observations retain their sequence shape; new causal windows are reconstructed from completed historical bars. The training function is rebound to the restored model. End-to-end temporal recovery remains to be validated. The latest two committed snapshots are retained. Recovery refuses missed decision boundaries rather than inventing retrospective trades; prolonged outages are not supported. Sessions without a committed checkpoint cannot recover. Offline training, suite continuation and offline trading are unchanged.
+V10.8 organizes the graphical Command Builder and Terminal Command Center in research execution order, starting with the initial dataset downloader. No learning or CLI semantics change.
+
+V10.7 synchronizes interactive Deep RL profile selection, the command builder and command reference, and documents optional offline Deep RL analytics and display-only spot quotes. Offline classical RL visualization remains unchanged.
+
+V10.6 renames the two offline trading CLI operations to `--offline-trading-policy` and `--offline-deep-trading-policy`. The former flag names are retired; online flags, experiment IDs and trading algorithms are unchanged.
+
+V10.5 adds optional analytics dashboards to online forecasting and online trading, and consistent dashboard prompts on ensemble recovery.
+
+V10.4 adds shared numbered selection of completed offline forecasting models across all four individual live modes when `--model-id` is omitted. Explicit IDs and recovery retain their existing behavior.
+
+V10.3 standardizes all seven live forecasting modes on in-place recovery: the selected experiment ID, name and directory are retained. Fresh sessions still allocate new IDs using existing prefixes. Stop the original process before recovery. Existing segments are not merged or renamed. CSV logs append; status and summary files reflect the latest invocation. Runtime validation is pending.
+
+V10.2 adds single-input container compatibility for direct Keras inference and online training, including saved Functional models. Runtime validation of this fix is pending.
+
+V10.1 is a documentation and command-reference synchronization release for V10.0: five configurable offline/online Double DQN architectures, causal temporal evaluation and updated environment profiles. Stage 1 passed 134 regression tests and Stage 2 passed 12 targeted tests; final full regression, online temporal learning/recovery and non-Mac platform validation remain pending.
