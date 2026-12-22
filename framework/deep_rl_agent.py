@@ -3,6 +3,7 @@ from framework.device import device_call, device_scope, on_device
 from collections import deque
 import numpy as np
 from framework.deep_rl_models import build_model
+from framework.deep_rl_state import state_shape, lookback
 
 def effective_replay_config(cfg, train_bars):
     """Cap replay sizes for short episodes without mutating the profile.
@@ -10,7 +11,7 @@ def effective_replay_config(cfg, train_bars):
     TradingEnv starts at bar 1 and ends at the final bar. Reserve roughly
     half of a full episode for updates; early drawdown exits can shorten it.
     """
-    transitions = int(train_bars) - 2
+    transitions = int(train_bars) - max(1, lookback(cfg)-1) - 1
     if transitions < 2:
         raise ValueError('Need at least two training transitions for Deep RL')
     effective = dict(cfg)
@@ -27,10 +28,16 @@ class DeepAgent:
         self.rng=np.random.default_rng(cfg['seed']); self.model=build_model(width,cfg)
         self.target=keras.models.clone_model(self.model); self.target.set_weights(self.model.get_weights())
         self.replay=deque(maxlen=cfg['replay_capacity']); self.steps=0; self.updates=0
+        self.width = width
+        self.bind_training()
+
+    def bind_training(self):
+        import tensorflow as tf
+        cfg = self.cfg
         # Build optimizer slots before tracing and reuse one fixed-shape training graph.
         self.model.optimizer.build(self.model.trainable_variables)
         @tf.function(input_signature=[
-            tf.TensorSpec((cfg['batch_size'],width),tf.float32),
+            tf.TensorSpec((cfg['batch_size'], *state_shape(self.width, cfg)),tf.float32),
             tf.TensorSpec((cfg['batch_size'],3),tf.float32)])
         def train_step(states,targets):
             with device_scope('Deep RL training'):

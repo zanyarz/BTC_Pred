@@ -126,7 +126,7 @@ def write_suite_receipt(path, value):
 
 if __name__ == '__main__':
     append_command_history()
-    p = argparse.ArgumentParser(description='V9.9 BTC OHLCV research framework')
+    p = argparse.ArgumentParser(description='V10.0 BTC OHLCV research framework')
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
@@ -135,7 +135,7 @@ if __name__ == '__main__':
     p.add_argument('--deep-trading-policy', action='store_true')
     p.add_argument('--online-trading-policy', action='store_true', help='Online tabular Q-learning paper trading')
     p.add_argument('--online-deep-trading-policy', action='store_true', help='Online Deep RL paper trading (Double DQN by default)')
-    p.add_argument('--rl-config', default='dqn01')
+    p.add_argument('--rl-config', default='dqn01', help='Deep RL YAML profile (dqn01–dqn05) or path')
     p.add_argument('--deep-rl-episodes', type=int)
     p.add_argument('--deep-rl-learning-rate', type=float)
     p.add_argument('--rl-alpha', type=float, default=.1)

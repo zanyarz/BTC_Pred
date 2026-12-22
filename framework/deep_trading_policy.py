@@ -36,7 +36,7 @@ def market_rows(frame,minutes):
     if minutes<1: raise ValueError('Trading interval must be positive')
     bars=frame.set_index('Datetime').resample(f'{minutes}min').agg(Open=('Open','first'),High=('High','max'),Low=('Low','min'),current=('Close','last'),Volume=('Volume','sum'),count=('Close','count'))
     bars=bars.loc[bars['count']==minutes].copy()
-    bars.index=bars.index.asi8//10**9+minutes*60
+    bars.index=bars.index.as_unit('s').asi8+minutes*60
     bars['market_return']=bars.current.pct_change().fillna(0.)
     bars['market_body']=bars.current/bars.Open-1
     bars['market_range']=(bars.High-bars.Low)/bars.current
@@ -54,6 +54,7 @@ def input_features(rows,mode):
 
 def run_deep_trading(root,experts,run,args,cfg,path=None):
     from framework.deep_rl_agent import DeepAgent, effective_replay_config
+    from framework.deep_rl_state import lookback, make_state
     minutes=args.rl_trade_minutes
     from framework.data_loader import load_data
     mode=getattr(args,'deep_input_mode','hybrid')
@@ -71,16 +72,22 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
     features=((features-center)/scale).astype('float32')
     settings=dict(fee_bps=args.rl_fee_bps,slippage_bps=args.rl_slippage_bps,funding_bps=args.rl_funding_bps,minutes=minutes,drawdown_limit=args.rl_drawdown_limit)
     configured_cfg=dict(cfg)
+    n=lookback(cfg)
+    start=max(1,n-1)
+    if cut-start<3 or len(rows)-cut<4:
+        raise ValueError('Insufficient train/test bars for DQN lookback')
     cfg=effective_replay_config(configured_cfg,cut)
-    run.logger.info('Deep RL replay: train bars=%d | max transitions/episode=%d | warmup=%d -> %d | batch=%d -> %d',cut,cut-2,configured_cfg['replay_warmup'],cfg['replay_warmup'],configured_cfg['batch_size'],cfg['batch_size'])
+    run.logger.info('Deep RL replay: train bars=%d | max transitions/episode=%d | warmup=%d -> %d | batch=%d -> %d',cut,cut-start-1,configured_cfg['replay_warmup'],cfg['replay_warmup'],configured_cfg['batch_size'],cfg['batch_size'])
     if cfg['replay_warmup'] != configured_cfg['replay_warmup']:
         run.logger.warning('Short training history: replay sizes reduced; smoke-test results may not be meaningful for research.')
     agent=DeepAgent(features.shape[1]+1,cfg)
-    def state(env,offset): return np.r_[features[offset+env.i],env.position].astype('float32')
+    def state(env,offset):
+        end=offset+env.i+1
+        return make_state(features[end-n:end],env.position,cfg)
     run.save('deep_rl_config.json',dict(input_mode=mode,profile=args.rl_config,config=cfg,configured_config=configured_cfg,settings=settings,experts=[e.identity for e in experts],sources=sources,train_bars=cut,test_bars=len(rows)-cut,center=center.tolist(),scale=scale.tolist(),first_issue=int(rows.index[0]),test_first_issue=int(rows.index[cut]),warning=('Market-only uses selected market history; match dates before comparing modes.' if mode=='market' else 'Expert reserved test data repurposed; not independent final research test. Forecast horizons are native expert horizons.')))
     rewards=[]
     for episode in range(cfg['episodes']):
-        env=TradingEnv(prices[:cut],**settings); total=0.; losses=[]
+        env=TradingEnv(prices[:cut],**settings); env.i=start; total=0.; losses=[]
         while not env.done:
             s=state(env,0); a=agent.choose(s); _,r,done=env.step(a); loss=agent.observe(s,a,r,state(env,0),done); total+=r
             if loss is not None: losses.append(loss)

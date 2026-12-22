@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V9.9 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V10.0 command builder. Generates commands only."""
 
 import csv
 
@@ -525,7 +525,7 @@ class Builder:
                 if a in {'Online Deep RL trading','Online classical RL trading','Deep RL trading','Classical RL trading'}:
                     f('rl_trade_minutes','Trading interval (blank = prompt for Deep RL; 60 for classical)')
                     if a in {'Deep RL trading','Online Deep RL trading'}:
-                        f('rl_config','Deep RL profile'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
+                        f('rl_config','Deep RL profile (dqn01–dqn05)'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
                         if a=='Deep RL trading': f('deep_rl_episodes','Episodes override')
                     elif a=='Classical RL trading': f('rl_episodes','Training episodes')
                 if a in {'RL live','RL online','Deep RL trading','Online Deep RL trading'}: f('model_id','Model ID (optional)')

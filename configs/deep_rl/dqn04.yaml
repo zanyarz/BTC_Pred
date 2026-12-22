@@ -1,0 +1,25 @@
+model: dqn_attention_unified
+hidden_dims: [128, 64]
+activation: relu
+optimizer: adamw
+learning_rate: 0.0001
+weight_decay: 0.0001
+clipnorm: 1.0
+batch_size: 64
+loss: huber
+gamma: 0.95
+epsilon_start: 1.0
+epsilon_end: 0.05
+epsilon_decay_steps: 10000
+replay_capacity: 50000
+replay_warmup: 64
+target_update_interval: 100
+train_interval: 1
+episodes: 20
+double_dqn: true
+seed: 42
+lookback: 16
+heads: 4
+key_dim: 16
+blocks: 1
+activation_res: relu

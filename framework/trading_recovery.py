@@ -50,7 +50,10 @@ def restore(run,agent=None):
         elif size: raise ValueError("Missing committed trading log")
     if agent is not None:
         from tensorflow import keras
+        if agent.cfg['model'] != 'dqn_dense':
+            from architectures import attention_unified  # register custom layers
         agent.model=keras.models.load_model(folder/'model.keras'); agent.target=keras.models.load_model(folder/'target.keras',compile=False)
+        agent.bind_training()
         saved=state['agent']; agent.steps=saved['steps']; agent.updates=saved['updates']; agent.rng.bit_generator.state=saved['rng']
         with np.load(folder/'replay.npz',allow_pickle=False) as r:
             if r.files: agent.replay.extend(zip(*(r[k] for k in ('states','actions','rewards','next_states','done'))))

@@ -28,9 +28,9 @@ def settle(account, action, current, following, settings):
     return (equity/old-1)*100 if old else 0.
 
 
-def completed_frame(end, minutes, fetch=candles):
+def completed_frame(end, minutes, fetch=candles, history=1):
     # Two full decision bars plus sufficient causal feature warmup.
-    start = end - max(2*minutes, 300)*60
+    start = end - max((history+1)*minutes, (history-1)*minutes+300)*60
     chunks = [fetch(s, min(s+998*60, end-60)) for s in range(start,end,999*60)]
     frame = pd.concat(chunks, ignore_index=True)
     if not np.array_equal(frame.Timestamp.to_numpy(), np.arange(start,end,60)):
@@ -58,6 +58,8 @@ def observation(frame, minutes, mode, experts):
 
 def run_online_trading(run,args,experts=(),cfg=None):
     from framework.deep_rl_agent import DeepAgent
+    from framework.deep_rl_state import lookback, make_state
+    n=lookback(cfg) if cfg is not None else 1
     minutes=args.rl_trade_minutes
     settings=dict(minutes=minutes,fee_bps=args.rl_fee_bps,slippage_bps=args.rl_slippage_bps,funding_bps=args.rl_funding_bps,drawdown_limit=args.rl_drawdown_limit)
     if minutes<1 or args.live_limit<0 or not np.isfinite(list(settings.values())).all() or min(args.rl_fee_bps,args.rl_slippage_bps,args.rl_funding_bps)<0 or not 0<args.rl_drawdown_limit<1: raise ValueError('Invalid online trading settings')
@@ -133,14 +135,21 @@ def run_online_trading(run,args,experts=(),cfg=None):
         nonlocal agent, pending, count, last
         started=time.monotonic()
         settled=None
-        frame=completed_frame(end,minutes)
+        frame=completed_frame(end,minutes) if n==1 else completed_frame(end,minutes,history=n)
         current,ret,features=observation(frame,minutes,mode,experts)
         if not np.isfinite(features).all(): raise ValueError('Invalid trading features')
         # Fixed causal transform: no fitting on future live observations.
         features=np.clip(features,-100,100).astype('float32')
+        history=[features]
+        if n>1:
+            history=[]
+            for i in range(n-1,0,-1):
+                _,_,past=observation(frame.loc[frame.Timestamp<end-i*minutes*60],minutes,mode,experts)
+                history.append(np.clip(past,-100,100).astype('float32'))
+            history.append(features)
         def state():
             pos=accounts['rl']['position']
-            return str((bucket(ret),pos)) if cfg is None else np.r_[features,pos].astype('float32')
+            return str((bucket(ret),pos)) if cfg is None else make_state(history,pos,cfg)
         if agent is None: agent=DeepAgent(len(features)+1,cfg)
         if pending is not None:
             previous,old_state,actions=pending

@@ -1,6 +1,5 @@
 from framework.device import device_call, device_scope, on_device
-import importlib
-from pathlib import Path
+from framework.architecture_registry import list_models, get_builder
 
 from tensorflow import keras
 from tensorflow.keras import layers
@@ -25,24 +24,6 @@ class SelfAttention(layers.Layer):
 
     def get_config(self):
         return {**super().get_config(), "num_heads": self.num_heads, "key_dim": self.key_dim}
-
-
-def list_models():
-    folder = Path(__file__).resolve().parent.parent / 'architectures'
-    return sorted(p.stem for p in folder.glob('*.py')
-                  if p.is_file() and p.stem.isidentifier()
-                  and not p.name.startswith('_'))
-
-
-def get_builder(model_name):
-    available = list_models()
-    if model_name not in available:
-        raise ValueError(f'Unknown model: {model_name}. Available models: {available}')
-    module = importlib.import_module(f'architectures.{model_name}')
-    builder = getattr(module, 'build_model', None)
-    if not callable(builder):
-        raise ValueError(f'{model_name} must define build_model(n_features, cfg)')
-    return builder
 
 
 @on_device('model construction')

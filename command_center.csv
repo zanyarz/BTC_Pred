@@ -184,3 +184,7 @@ number,description,command
 183,Standalone MAE analysis and experiment sifting.,python test_utils/test_mae_analysis.py
 184,Online classical RL paper trading smoke test (3 elapsed minutes).,python main.py --online-trading-policy --rl-trade-minutes 1 --live-limit 3
 185,Online Deep RL paper trading smoke test (3 elapsed minutes).,python main.py --online-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 1 --live-limit 3
+188,Deep RL temporal profile dqn02,python main.py --deep-trading-policy --rl-config dqn02 --deep-rl-episodes 2
+189,Deep RL temporal profile dqn03,python main.py --deep-trading-policy --rl-config dqn03 --deep-rl-episodes 2
+190,Deep RL temporal profile dqn04,python main.py --deep-trading-policy --rl-config dqn04 --deep-rl-episodes 2
+191,Deep RL temporal profile dqn05,python main.py --deep-trading-policy --rl-config dqn05 --deep-rl-episodes 2
