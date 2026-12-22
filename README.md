@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.2
+# BTC OHLCV Research Framework (with Unified Attention) - V11.3
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -19,34 +19,109 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Reinforcement learning (RL)** — bounded forecast refinement, adaptive online learning-rate control, adaptive ensemble expert selection and experiment-ID recovery.
 - **Classical RL trading** — tabular Q-learning with long/short/flat decisions, cost-aware historical and live paper simulation, online updates and benchmark dashboards.
 - **Deep RL trading** — five configurable Double DQN architectures (Dense, LSTM, conventional attention, Unified Attention and residual Unified Attention), each available offline and online, with market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval, offline replay sizing and live online learning.
-- **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and experiment-ID-only adaptive session recovery.
+- **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and interactive or experiment-ID-based session recovery.
 - **Compute placement** — shared GPU-first TensorFlow device scopes for model construction, loading, training, evaluation and inference (including fusion, online workers and Deep RL); CPU when no logical GPU is available. Selected device is reported once per operation category per process; TensorFlow may still place unsupported operations on CPU.
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
 - **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
 
 ## Framework Execution Roadmap
 
-After cloning the repository, install and activate the appropriate environment (see Installation). Then follow this recommended research path. The graphical Command Builder and Terminal Command Center list operations in the same order.
+After cloning the repository, install and activate the appropriate environment (see Installation). Then follow this recommended research path. The graphical Command Builder and Terminal Command Center organize operations in the same general execution order.
 
 | Stage | Operation | Offline / Frozen Models | Online / Adaptive Learning |
 |---|---|---|---|
 | 01 | Download initial data | `python data/DL_BTC_Data.py` | — |
-| 01 | Update, inspect and prepare | `python main.py --update-data`; `python main.py --days 0`; `python main.py --config run01 --prepare` | — |
-| 02 | Offline training and suites | `python main.py --config run01 --from-scratch`; `python main.py --suite --suite-configs run01 run02` | — |
-| 02 | Continue offline training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
+| 01 | Update historical data | `python main.py --update-data` | — |
+| 01 | Inspect and prepare data | `python main.py --days 0`; `python main.py --config run01 --prepare` | — |
+| 02 | Individual model training | `python main.py --config run01 --from-scratch` | — |
+| 02 | Automated experiment suites | `python main.py --suite --suite-configs run01 run02` | — |
+| 02 | Continue individual training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
+| 02 | Continue experiment suites | `python main.py --suite-resume --suite-configs run01 run02` | — |
+| 02 | Continual learning on updated data | Use `--resume` or `--suite-resume` and confirm the fine-tuning prompt | — |
 | 03 | Evaluate, calibrate and visualize | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` | — |
 | 03 | Rank and sift offline experiments | `python main.py --sift` | — |
-| 04 | Individual forecasting | `python main.py --live` | `python main.py --live-online`; `python main.py --live-adaptive`; `python main.py --live-online-adaptive` |
-| 05 | Ensemble forecasting | `python main.py --live-ensemble` | `python main.py --live-ensemble-online`; `python main.py --live-ensemble-adaptive` |
+| 04 | Individual forecasting | `python main.py --live` | `python main.py --live-online` |
+| 04 | RL-assisted individual forecasting | — | `python main.py --live-adaptive` |
+| 04 | RL-controlled individual adaptation | — | `python main.py --live-online-adaptive` |
+| 05 | Ensemble forecasting | `python main.py --live-ensemble` | `python main.py --live-ensemble-online` |
+| 05 | RL-assisted ensemble adaptation | — | `python main.py --live-ensemble-adaptive` |
 | 06 | Classical RL trading | `python main.py --offline-trading-policy` | `python main.py --online-trading-policy` |
 | 07 | Deep RL trading | `python main.py --offline-deep-trading-policy` | `python main.py --online-deep-trading-policy` |
-| 08 | Recover existing sessions | `python main.py --live-recover EXPERIMENT_ID` | `python main.py --live-online-recover EXPERIMENT_ID`; `python main.py --live-rl-recover EXPERIMENT_ID` |
+| 08 | Standard live session recovery | `python main.py --live-recover` | — |
+| 08 | Online neural session recovery | — | `python main.py --live-online-recover` |
+| 08 | RL forecasting and trading recovery | — | `python main.py --live-rl-recover` |
 
-Stages 01–03 establish the dataset and trained forecasting models. Stages 04–07 are alternative research branches, not mandatory sequential dependencies. Market-only Deep RL can operate without forecasting experts. Forecast-assisted trading requires compatible trained experts. Learned ensemble fusion requires its existing training prerequisites. Use validation for model selection and reserve the test partition for final evaluation. Sifting can delete experiments after confirmation. Recovery restores an existing session rather than starting a new research stage.
+### Execution options and research capabilities
 
-Open the graphical builder with `python main_command_builder.py` or the Terminal Command Center with `python main.py --manual`. Setup diagnostics and reference utilities appear after the research operations. The initial download is a standalone data-module command, not a new `main.py` flag.
+| Capability | Supported options |
+|---|---|
+| Feature engineering | Basic, relative, extended, relative price and extended price |
+| Normalization | None, standard and robust |
+| Forecast targets | Absolute, difference, return and log return |
+| Architecture research | Automatically discovered forecasting architectures and configurable YAML profiles |
+| Loss research | Nine selectable loss functions |
+| Automated suites | Architecture, feature, normalization, seed and loss combinations |
+| Offline continuation | Individual and suite continuation, with optional fine-tuning on updated data |
+| Model selection | Interactive selection of completed offline models or explicit experiment IDs |
+| Ensemble strategies | Architectural, temporal and hybrid |
+| Ensemble fusion | Mean and learned fusion, subject to existing training prerequisites |
+| Online training | Incremental updates or rolling-window epoch training |
+| Online learning scopes | Experts, fusion or both, where compatible |
+| Online learning-rate scheduling | Constant, cosine restart, plateau and adaptive |
+| RL forecasting | Bounded forecast refinement, adaptive learning-rate control and ensemble expert selection |
+| Classical RL trading | Tabular Q-learning, offline and online |
+| Deep RL trading | Five configurable Double DQN architectures, offline and online |
+| Deep RL inputs | Market only, forecast only, or hybrid |
+| Trading simulation | Flat, long and short positions, transaction costs, funding and drawdown controls |
+| Visualization | Forecast and trading plots, optional analytics where supported, and selectable display-price providers where supported |
+| Experiment management | Hierarchical experiment storage, globally unique IDs, checkpoints and dataset lineage |
+| Session recovery | Interactive session selection or explicit experiment ID, with in-place recovery |
+| Online trading recovery | Gap-aware reconciliation and optional execution-duration override |
+| Compute placement | GPU-first TensorFlow execution with CPU fallback |
+
+### Deep RL architecture selection
+
+All five profiles are available in both offline and online Deep RL trading.
+
+| Profile | Architecture |
+|---|---|
+| `dqn01` | Dense Double DQN |
+| `dqn02` | LSTM Double DQN |
+| `dqn03` | Conventional Attention Double DQN |
+| `dqn04` | Unified Attention Double DQN |
+| `dqn05` | Residual Unified Attention Double DQN |
+
+Omit `--rl-config` for interactive profile selection, or supply a profile explicitly.
+
+### Session recovery
+
+| Recovery command | Supported sessions |
+|---|---|
+| `--live-recover` | Standard live individual and live ensemble forecasting |
+| `--live-online-recover` | Standard online individual and online ensemble forecasting |
+| `--live-rl-recover` | RL live individual, RL online individual, RL adaptive ensemble, online classical RL trading and online Deep RL trading |
+
+Each recovery command supports interactive session selection when the experiment ID is omitted. An explicit experiment ID bypasses the selection menu.
+
+Recovery retains the original experiment ID and directory. Stop the original process before recovering a session. Online trading recovery reconciles missed intervals without inventing trades or ordinary learning transitions across the gap. Gap reconciliation does not reconstruct intragap drawdown.
+
+Offline training continuation remains separate from live session recovery.
+
+### Execution guidance
+
+Stages 01–03 establish the dataset and trained forecasting models. Stages 04–07 are alternative research branches, not mandatory sequential dependencies.
+
+Market-only Deep RL can operate without forecasting experts. Forecast-assisted trading requires compatible trained experts. Learned ensemble fusion requires its existing training prerequisites. Suite continuation requires the matching original experiment plan.
+
+Use validation for model selection and reserve the test partition for final evaluation. Sifting can permanently delete experiments after confirmation. Trading operations are research simulations, not exchange order execution.
 
 The Offline / Frozen Models column includes historical training and live inference without online learning. The Online / Adaptive Learning column includes operations that update neural models or RL agents from incoming observations.
+
+Open the graphical Command Builder with `python main_command_builder.py` or the Terminal Command Center with `python main.py --manual`.
+
+The initial dataset download is a standalone data-module command, not a `main.py` flag.
+
+Implementation coverage and runtime validation are separate: this roadmap describes implemented operations, not a claim that every configuration has completed extended testing.
 
 ## Learning capability matrix
 
@@ -802,6 +877,8 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+V11.3 expands the Framework Execution Roadmap to document offline continuation, ensemble strategies, fusion methods, online learning scopes, Deep RL architectures, interactive session recovery and gap-aware trading recovery. README-only update; no framework code or CLI changes.
 
 V11.2 replaces per-observation Keras predict calls in individual and ensemble live forecasting (including learned fusion) with direct inference using the existing GPU placement and input-container compatibility helpers. Offline batch prediction is unchanged. Runtime Metal validation pending.
 
