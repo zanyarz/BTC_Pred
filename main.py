@@ -130,7 +130,7 @@ if __name__ == '__main__':
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
-    p.add_argument('--live-rl-recover', dest='rl_resume', help='Recover an adaptive RL or online trading session by experiment ID')
+    p.add_argument('--live-rl-recover', dest='rl_resume', nargs="?", const="", help='Recover an adaptive RL or online trading session; omit ID to select')
     p.add_argument('--offline-trading-policy', action='store_true')
     p.add_argument('--offline-deep-trading-policy', action='store_true')
     p.add_argument('--online-trading-policy', action='store_true', help='Online tabular Q-learning paper trading')
@@ -155,7 +155,7 @@ if __name__ == '__main__':
     for key,value in lr_defaults.items():
         p.add_argument('--'+key.replace('_','-'), default=value, type=type(value), **({'choices':lr_choices} if key=='online_lr_scheduler' else {}))
     p.add_argument('--online-interval', type=int)
-    p.add_argument('--live-online-recover', dest='online_resume')
+    p.add_argument('--live-online-recover', dest='online_resume', nargs="?", const="", help="Recover online session; omit ID to select")
     p.add_argument('--online-scope', choices=('experts','fusion','both'))
     p.add_argument('--online-days', type=int)
     p.add_argument('--config', default='main', help='YAML profile name in configs/')
@@ -210,7 +210,7 @@ if __name__ == '__main__':
     p.add_argument("--ensemble-models", nargs="+", help="Exact expert experiment IDs")
     p.add_argument("--no-live-plot", action="store_true")
     p.add_argument("--live-limit", type=int, default=0, help="Elapsed minutes for online trading; forecast count for live forecasting; 0 unlimited")
-    p.add_argument("--live-recover", dest="live_resume", help="Recover individual or ensemble live session by experiment ID")
+    p.add_argument("--live-recover", dest="live_resume", nargs="?", const="", help="Recover individual or ensemble live session; omit ID to select")
     p.add_argument('--suite', action='store_true')
     p.add_argument('--suite-resume', action='store_true')
     p.add_argument('--sift', action='store_true', help='Rank offline experiments and interactively retain the top 25, 50 or 75 percent')
@@ -249,6 +249,15 @@ if __name__ == '__main__':
     args.suite = args.suite or args.suite_resume
     if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):
         p.error("Use either --config or --suite-configs, not both")
+    from framework.recovery_selection import select_recovery
+    recovery_options = [('live_resume','live','--live-recover'), ('online_resume','online','--live-online-recover'), ('rl_resume','rl','--live-rl-recover')]
+    if sum(getattr(args, dest) is not None for dest, _, _ in recovery_options) > 1:
+        p.error('Choose one recovery operation')
+    for dest, kind, flag in recovery_options:
+        if getattr(args, dest) == '':
+            try: setattr(args, dest, select_recovery(args.experiment_dir, kind, flag))
+            except ValueError as exc: p.error(str(exc))
+            except (EOFError, KeyboardInterrupt): sys.exit(130)
     args.rl_settings=None
     modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.offline_trading_policy,bool(args.rl_resume),args.offline_deep_trading_policy,args.online_trading_policy,args.online_deep_trading_policy]
     if sum(modes)>1: p.error('Choose one RL operation')

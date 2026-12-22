@@ -5,7 +5,7 @@ import pandas as pd
 from framework.live import Engine,candles
 class LiveTests(unittest.TestCase):
     def test_maturity_and_duplicate(self):
-        model=SimpleNamespace(predict=lambda x,verbose:np.array([[0.01]]))
+        model=lambda x,training: np.array([[0.01]]) if training is False else self.fail("Inference must disable training")
         cfg=SimpleNamespace(feature_set='basic',target='return',horizon=1)
         e=Engine(model,cfg,dict(features=['Open','High','Low','Close','Volume'],center=[0]*5,scale=[1]*5),dict(scale=1,center=0))
         f=pd.DataFrame(dict(Timestamp=[60],Open=[100],High=[100],Low=[100],Close=[100],Volume=[1]))

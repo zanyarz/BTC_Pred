@@ -1,5 +1,5 @@
 """Independent ensemble live research; base checkpoints are read-only."""
-from framework.device import device_call, device_scope, on_device
+from framework.device import device_call, device_scope, on_device, model_inputs
 import json
 import sys
 from pathlib import Path
@@ -76,7 +76,7 @@ def fit_fusion(root,experts,horizon,run,loss=None):
     pred=device_call('forecast inference', model.predict, (vx-center)/scale,verbose=0).reshape(-1)*ys+yc
     run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
     model.save(run.path/'fusion.keras'); run.save('fusion_scaling.json',dict(center=center.tolist(),scale=scale.tolist(),target_center=yc,target_scale=ys))
-    return lambda prices,current: float(current*(1+float(device_call('forecast inference', model.predict, ((fusion_inputs(prices,current)-center)/scale)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+    return lambda prices,current: float(current*(1+float(np.asarray(device_call('forecast inference', model, model_inputs(model, ((fusion_inputs(prices,current)-center)/scale)[None,:]), training=False)).reshape(-1)[0])*ys+yc))
 
 
 @on_device('model loading')
@@ -88,7 +88,7 @@ def load_fusion(folder):
     scale=read(folder/'fusion_scaling.json')
     center=np.asarray(scale['center']); width=np.asarray(scale['scale'])
     yc=scale['target_center']; ys=scale['target_scale']
-    return lambda prices,current: float(current*(1+float(device_call('forecast inference', model.predict, ((fusion_inputs(prices,current)-center)/width)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+    return lambda prices,current: float(current*(1+float(np.asarray(device_call('forecast inference', model, model_inputs(model, ((fusion_inputs(prices,current)-center)/width)[None,:]), training=False)).reshape(-1)[0])*ys+yc))
 
 
 class EnsembleEngine:
@@ -106,7 +106,7 @@ class EnsembleEngine:
             x=(f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])
             if not np.isfinite(x).all(): raise ValueError('Invalid features: '+e.id)
             max_feature=max(max_feature,float(np.max(abs(x))))
-            raw=float(np.asarray(device_call('forecast inference', e.model.predict, x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
+            raw=float(np.asarray(device_call('forecast inference', e.model, model_inputs(e.model, x.astype('float32')[None,:]), training=False)).reshape(-1)[0])
             p=float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target))
             if not np.isfinite(p) or p<=0: raise ValueError('Invalid prediction: '+e.id)
             prices.append(p)

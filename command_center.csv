@@ -183,20 +183,23 @@ number,description,command
 182,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
 183,"Offline Deep RL: interactive profile, input mode, interval and visualization",python main.py --offline-deep-trading-policy
 184,"Online Deep RL: interactive profile, input mode, interval and visualization",python main.py --online-deep-trading-policy
-185,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-recover EXPERIMENT_ID
-186,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-recover EXPERIMENT_ID --no-live-plot
-187,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
-188,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
-189,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+185,Select a committed live session interactively,python main.py --live-recover
+186,Select a committed online session interactively,python main.py --live-online-recover
+187,Select a committed RL session interactively,python main.py --live-rl-recover
+188,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-recover EXPERIMENT_ID
+189,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-recover EXPERIMENT_ID --no-live-plot
 190,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
-191,Recover adaptive RL or online trading session by ID,python main.py --live-rl-recover EXPERIMENT_ID
-192,Recover RL session with execution limit override,python main.py --live-rl-recover EXPERIMENT_ID --live-limit 10
-193,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
-194,Help.,python main.py --help
-195,Regression tests.,python -m unittest discover -s test_utils -v
-196,Check installed Python package compatibility.,python -m pip check
-197,Save installed Python package versions.,python -m pip freeze > requirements.txt
-198,Export the Conda environment.,conda env export --no-builds > environment.yml
-199,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
-200,Display the command center and exit.,python main.py --manual
-201,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v
+191,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+192,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+193,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+194,Recover adaptive RL or online trading session by ID,python main.py --live-rl-recover EXPERIMENT_ID
+195,Recover RL session with execution limit override,python main.py --live-rl-recover EXPERIMENT_ID --live-limit 10
+196,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
+197,Help.,python main.py --help
+198,Regression tests.,python -m unittest discover -s test_utils -v
+199,Check installed Python package compatibility.,python -m pip check
+200,Save installed Python package versions.,python -m pip freeze > requirements.txt
+201,Export the Conda environment.,conda env export --no-builds > environment.yml
+202,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
+203,Display the command center and exit.,python main.py --manual
+204,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v

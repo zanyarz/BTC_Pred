@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V11.0 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V11.2 command builder. Generates commands only."""
 
 import csv
 
@@ -131,7 +131,7 @@ def build_command(action, v):
 
     if action=='Recover online session' or (action in ONLINE and v['online_resume'].strip()):
 
-        a=['python','main.py']; add('online_resume',required('online_resume'))
+        a=['python','main.py']; a.extend(['--live-online-recover'] + ([v['online_resume'].strip()] if v['online_resume'].strip() else []))
 
         for k in ('experiment_dir','exp_name'):
 
@@ -145,8 +145,8 @@ def build_command(action, v):
 
     if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
         if action=='Recover RL':
-            a=['python','main.py']; add('rl_resume',required('rl_resume'))
-            if v['live_limit'].strip() and integer('live_limit')!=0: add('live_limit',integer('live_limit'))
+            a=['python','main.py']; a.extend(['--live-rl-recover'] + ([v['rl_resume'].strip()] if v['rl_resume'].strip() else []))
+            if v['live_limit'].strip() and integer('live_limit')!='0': add('live_limit',integer('live_limit'))
         else:
             add('config',required('config'))
             if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
@@ -187,7 +187,7 @@ def build_command(action, v):
         return shlex.join(a)
 
     if action=='Recover live session':
-        add('live_resume',required('live_resume'))
+        a.extend(['--live-recover'] + ([v['live_resume'].strip()] if v['live_resume'].strip() else []))
         if v['experiment_dir'].strip(): add('experiment_dir',v['experiment_dir'].strip())
         if v['no_live_plot']: a.append('--no-live-plot')
         add('live_limit',integer('live_limit'))
@@ -195,7 +195,7 @@ def build_command(action, v):
 
     if action in EVAL | LIVE | {'Load model','Resume training'} and (v['model_id'].strip() or action=='Recover live session'):
 
-        if action=='Recover live session': add('live_resume',required('live_resume'))
+        if action=='Recover live session': a.extend(['--live-recover'] + ([v['live_resume'].strip()] if v['live_resume'].strip() else []))
 
         elif v['model_id'].strip(): add('model_id',v['model_id'].strip())
 
@@ -396,7 +396,7 @@ def build_command(action, v):
 
         add('live_limit',integer('live_limit'))
 
-        if action=='Recover live session': add('live_resume',required('live_resume'))
+        if action=='Recover live session': a.extend(['--live-recover'] + ([v['live_resume'].strip()] if v['live_resume'].strip() else []))
 
     if action in {'Experiment suite','Resume experiment suite'}:
 
@@ -545,7 +545,7 @@ class Builder:
 
         elif a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
             if a=='Recover RL':
-                f('rl_resume','RL experiment ID'); f('live_limit','Limit override (0 = saved/default)')
+                f('rl_resume','RL experiment ID (blank = select)'); f('live_limit','Limit override (0 = saved/default)')
             else:
                 f('config','Forecasting profile')
                 if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
@@ -573,7 +573,7 @@ class Builder:
             f('experiment_dir','Experiment directory')
         elif a=='Recover online session':
 
-            f('online_resume','Experiment ID, suffix or path'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional; sequential ID)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
+            f('online_resume','Experiment ID (blank = select)'); f('experiment_dir','Experiment directory (optional)'); f('exp_name','Experiment name (optional; sequential ID)'); f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
 
         elif a=='Experiment sifting':
             f('experiment_dir','Experiment directory (optional)')
@@ -664,7 +664,7 @@ class Builder:
 
             if a in LIVE: f('no_live_plot','Disable live dashboard'); f('live_limit','Forecast limit (0 = unlimited)')
 
-            if a=='Recover live session': f('live_resume','Previous live experiment ID')
+            if a=='Recover live session': f('live_resume','Previous live experiment ID (blank = select)')
 
             if a in {'Experiment suite','Resume experiment suite'}:
 
@@ -693,7 +693,7 @@ class Builder:
 
             if a=='Recover live session': msg+=' Calibration settings are restored from the checkpoint.'
 
-            if a=='Recover online session' or (a in ONLINE and v['online_resume'].strip()):
+            if (a=='Recover online session' or a in ONLINE) and v['online_resume'].strip():
 
                 from framework.experiment_resolver import resolve
 

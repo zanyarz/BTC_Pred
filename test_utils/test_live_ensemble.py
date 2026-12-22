@@ -17,7 +17,7 @@ class EnsembleTests(unittest.TestCase):
         np.testing.assert_allclose(fusion_inputs([[110,90],[220,180]],[100,200]),[[.1,-.1],[.1,-.1]])
     def test_engine(self):
         def expert(i,h,raw,center,scale,target):
-            return NS(id=i,label=i,cfg=NS(horizon=h,feature_set='basic',target=target),meta=dict(features=['x'],center=[10],scale=[2]),scale=dict(center=center,scale=scale),model=NS(predict=lambda x,verbose: np.array([[raw]])))
+            return NS(id=i,label=i,cfg=NS(horizon=h,feature_set='basic',target=target),meta=dict(features=['x'],center=[10],scale=[2]),scale=dict(center=center,scale=scale),model=lambda x,training: np.array([[raw]]) if training is False else self.fail("Inference must disable training"))
         experts=[expert('a',5,2,100,5,'absolute'),expert('b',5,1,0,10,'difference'),expert('c',30,1,0,.2,'return')]
         engine=EnsembleEngine(experts,5,'mean',60,2); engine.history.extend([2,4])
         with patch('framework.live_ensemble.make_features',return_value=pd.DataFrame({'x':[12]})) as f:

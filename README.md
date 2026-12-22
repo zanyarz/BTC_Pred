@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.0
+# BTC OHLCV Research Framework (with Unified Attention) - V11.2
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -519,6 +519,16 @@ python main.py --live-online-recover ONLINE_ID
 
 ## 4.6. Recovery
 
+Omit the experiment ID to select a committed session interactively:
+
+```bash
+python main.py --live-recover
+python main.py --live-online-recover
+python main.py --live-rl-recover
+```
+
+The menus separate non-adaptive live, non-adaptive online and RL sessions, including both online trading modes. They check checkpoint metadata and required artifacts; full compatibility is verified during recovery. Stop the original process first. Explicit IDs bypass selection and remain required in noninteractive execution. Leave the recovery ID blank in the Command Builder to use the menu.
+
 **Adaptive online session:** only the previous online experiment ID is required (not the parent offline model ID).
 
 ```bash
@@ -792,6 +802,10 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+V11.2 replaces per-observation Keras predict calls in individual and ensemble live forecasting (including learned fusion) with direct inference using the existing GPU placement and input-container compatibility helpers. Offline batch prediction is unchanged. Runtime Metal validation pending.
+
+V11.1 adds interactive selection of committed sessions for all three live recovery commands; explicit IDs and checkpoint formats are unchanged.
 
 V11.0 adds gap-aware online trading recovery and execution-duration overrides. Gap reconciliation is endpoint-only, not a reconstruction of intragap trades or drawdown. Runtime validation pending.
 
