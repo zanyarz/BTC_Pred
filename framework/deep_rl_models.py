@@ -4,12 +4,39 @@ from pathlib import Path
 import math
 import yaml
 
-DEFAULT = Path(__file__).resolve().parents[1]/'configs/deep_rl/dqn01.yaml'
+from dataclasses import dataclass, field, asdict
+
+CONFIG_DIR = Path(__file__).resolve().parents[1] / 'configs/deep_rl'
+
+
+@dataclass(frozen=True)
+class DeepRLConfig:
+    model: str = 'dqn_dense'
+    hidden_dims: list[int] = field(default_factory=lambda: [128, 64])
+    activation: str = 'relu'
+    optimizer: str = 'adamw'
+    learning_rate: float = 0.0001
+    weight_decay: float = 0.0001
+    clipnorm: float = 1.0
+    batch_size: int = 64
+    loss: str = 'huber'
+    gamma: float = 0.95
+    epsilon_start: float = 1.0
+    epsilon_end: float = 0.05
+    epsilon_decay_steps: int = 10000
+    replay_capacity: int = 50000
+    replay_warmup: int = 64
+    target_update_interval: int = 100
+    train_interval: int = 1
+    episodes: int = 20
+    double_dqn: bool = True
+    seed: int = 42
+
 
 def load_rl_config(name='dqn01', overrides=None):
     path=Path(name)
-    if not path.is_file(): path=DEFAULT.parent/(name+'.yaml')
-    cfg=yaml.safe_load(DEFAULT.read_text())
+    if not path.is_file(): path=CONFIG_DIR/(name+'.yaml')
+    cfg=asdict(DeepRLConfig())
     raw=yaml.safe_load(path.read_text())
     if not isinstance(raw,dict) or set(raw)-set(cfg): raise ValueError('Unknown Deep RL configuration fields')
     cfg.update(raw); cfg.update(overrides or {})

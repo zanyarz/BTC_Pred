@@ -166,7 +166,7 @@ number,description,command
 165,Adaptive live prediction,python main.py --live-adaptive --model-id EXPERIMENT_ID
 166,Adaptive individual online,python main.py --live-online-adaptive --model-id EXPERIMENT_ID
 167,Adaptive ensemble online,python main.py --live-ensemble-adaptive --ensemble-method mean
-168,Resume adaptive session by ID,python main.py --rl-resume EXPERIMENT_ID
+168,Recover adaptive RL or online trading session by ID,python main.py --rl-resume EXPERIMENT_ID
 169,Swing policy historical simulation,python main.py --trading-policy --days 30 --rl-trade-minutes 60
 170,Deep RL trading with interactive input mode (Hybrid default) and independent DQN profile,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 15 --exp-name deep_rl_v1
 171,Deep RL smoke test with short training,python main.py --config run01 --deep-trading-policy --rl-config dqn01 --rl-trade-minutes 5 --deep-rl-episodes 2
@@ -182,3 +182,5 @@ number,description,command
 181,Resume original offline suite (same settings and total epoch budget).,python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
 182,Rank offline experiments and interactively retain top 25% or 50% or 75% by validation MAE.,python main.py --sift
 183,Standalone MAE analysis and experiment sifting.,python test_utils/test_mae_analysis.py
+184,Online classical RL paper trading smoke test (3 elapsed minutes).,python main.py --online-trading-policy --rl-trade-minutes 1 --live-limit 3
+185,Online Deep RL paper trading smoke test (3 elapsed minutes).,python main.py --online-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 1 --live-limit 3

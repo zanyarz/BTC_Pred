@@ -126,13 +126,15 @@ def write_suite_receipt(path, value):
 
 if __name__ == '__main__':
     append_command_history()
-    p = argparse.ArgumentParser(description='V8.6 BTC OHLCV research framework')
+    p = argparse.ArgumentParser(description='V9.7 BTC OHLCV research framework')
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
-    p.add_argument('--rl-resume')
+    p.add_argument('--rl-resume', help='Recover an adaptive RL or online trading session by experiment ID')
     p.add_argument('--trading-policy', action='store_true')
     p.add_argument('--deep-trading-policy', action='store_true')
+    p.add_argument('--online-trading-policy', action='store_true', help='Online tabular Q-learning paper trading')
+    p.add_argument('--online-deep-trading-policy', action='store_true', help='Online Deep RL paper trading (Double DQN by default)')
     p.add_argument('--rl-config', default='dqn01')
     p.add_argument('--deep-rl-episodes', type=int)
     p.add_argument('--deep-rl-learning-rate', type=float)
@@ -207,7 +209,7 @@ if __name__ == '__main__':
     p.add_argument("--ensemble-strategy", choices=("architectural","temporal","hybrid"))
     p.add_argument("--ensemble-models", nargs="+", help="Exact expert experiment IDs")
     p.add_argument("--no-live-plot", action="store_true")
-    p.add_argument("--live-limit", type=int, default=0)
+    p.add_argument("--live-limit", type=int, default=0, help="Elapsed minutes for online trading; forecast count for live forecasting; 0 unlimited")
     p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
     p.add_argument('--suite-resume', action='store_true')
@@ -248,7 +250,7 @@ if __name__ == '__main__':
     if args.suite_configs and any(x == "--config" or x.startswith("--config=") for x in sys.argv[1:]):
         p.error("Use either --config or --suite-configs, not both")
     args.rl_settings=None
-    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume),args.deep_trading_policy]
+    modes=[args.live_adaptive,args.live_online_adaptive,args.live_ensemble_adaptive,args.trading_policy,bool(args.rl_resume),args.deep_trading_policy,args.online_trading_policy,args.online_deep_trading_policy]
     if sum(modes)>1: p.error('Choose one RL operation')
     if any(modes) and any((args.live,args.live_online,args.live_ensemble,args.live_ensemble_online,args.online_resume,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)): p.error('RL is a separate operation')
     if any(modes[:3]):
@@ -262,7 +264,11 @@ if __name__ == '__main__':
         from framework.registry import read
         try:
             folder=resolve(args.experiment_dir,args.rl_resume)
-            if (folder/'online_config.json').exists():
+            if (folder/'trading_recovery.json').exists():
+                from framework.trading_recovery import recover
+                if any(t.startswith('--') and t.split('=')[0] not in ('--rl-resume','--experiment-dir') for t in sys.argv[1:]): raise ValueError('Trading recovery uses saved settings')
+                recover(args.experiment_dir,folder,args,profile); sys.exit(0)
+            elif (folder/'online_config.json').exists():
                 args.rl_settings=read(folder/'online_config.json')['rl_settings']; args.online_resume=folder.name
             else:
                 args.rl_settings=read(folder/'live_state.json')['rl_settings']; args.live=True; args.live_resume=folder.name
@@ -294,7 +300,7 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             print()
             sys.exit(0)
-    if args.deep_trading_policy:
+    if args.deep_trading_policy or args.online_deep_trading_policy:
         from framework.deep_rl_models import load_rl_config
         from framework.live_ensemble import discover_experts
         from framework.deep_trading_policy import run_deep_trading
@@ -308,7 +314,7 @@ if __name__ == '__main__':
             if args.rl_trade_minutes < 1: raise ValueError('Trading horizon must be positive')
             if args.deep_input_mode=='market':
                 experts=[]
-                path=args.data or latest_dataset(Config().data_path)
+                path=profile.data_path if args.online_deep_trading_policy else (args.data or latest_dataset(Config().data_path))
             else:
                 experts=discover_experts(args.experiment_dir)
                 ids=args.ensemble_models or ([args.model_id] if args.model_id else None)
@@ -324,10 +330,19 @@ if __name__ == '__main__':
                     lookup={e.id:e for e in experts}
                     if len(set(ids))!=len(ids) or any(i not in lookup for i in ids): raise ValueError('Invalid expert IDs')
                     experts=[lookup[i] for i in ids]
-                path=Path(__import__('framework.registry',fromlist=['read']).read(Path(args.experiment_dir)/experts[0].id/'data_source.json')['path'])
-            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,exp_name=args.exp_name or 'deep_trading_policy') as run:
-                run.fingerprint(); run_deep_trading(args.experiment_dir,experts,run,args,cfg,path=path)
+                path=profile.data_path if args.online_deep_trading_policy else Path(__import__('framework.registry',fromlist=['read']).read(Path(args.experiment_dir)/experts[0].id/'data_source.json')['path'])
+            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,exp_name=args.exp_name or ('online_deep_trading_policy' if args.online_deep_trading_policy else 'deep_trading_policy')) as run:
+                if args.online_deep_trading_policy:
+                    from framework.online_trading_policy import run_online_trading
+                    run_online_trading(run,args,experts,cfg)
+                else:
+                    run.fingerprint(); run_deep_trading(args.experiment_dir,experts,run,args,cfg,path=path)
         except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
+        sys.exit(0)
+    if args.online_trading_policy:
+        from framework.online_trading_policy import run_online_trading
+        with Experiment(profile,False,args.experiment_dir,exp_name=args.exp_name or "online_trading_policy") as run:
+            run_online_trading(run,args)
         sys.exit(0)
     if args.trading_policy:
         from framework.trading_policy import run_trading_policy

@@ -1,6 +1,6 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.6
+# BTC OHLCV Research Framework (with Unified Attention) - V9.7
 
-An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
+An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
 V9.3 verification: The initial Mac regression run passed 121 of 122 tests; a path-normalization fix was proposed for the remaining suite recovery test. Full regression confirmation and end-to-end TensorFlow suite continuation remain pending.
 
@@ -19,8 +19,8 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
 - **Reinforcement learning (RL)** — bounded forecast refinement, adaptive online learning-rate control, adaptive ensemble expert selection and experiment-ID recovery.
-- **Classical RL trading** — tabular Q-learning with long/short/flat decisions, cost-aware historical simulation and benchmark dashboards.
-- **Deep RL trading** — independent Dense Double DQN, market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval and dynamic replay sizing.
+- **Classical RL trading** — tabular Q-learning with long/short/flat decisions, cost-aware historical and live paper simulation, online updates and benchmark dashboards.
+- **Deep RL trading** — independent Dense Double DQN, market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval, offline replay sizing and live online learning.
 - **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and experiment-ID-only adaptive session recovery.
 - **Compute placement** — shared GPU-first TensorFlow device scopes for model construction, loading, training, evaluation and inference (including fusion, online workers and Deep RL); CPU when no logical GPU is available. Selected device is reported once per operation category per process; TensorFlow may still place unsupported operations on CPU.
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
@@ -38,16 +38,16 @@ From raw market data to continuously adapting deep learning models — one integ
 | RL-controlled individual adaptation | N/A | ✓ |
 | RL-controlled ensemble adaptation | N/A | ✓ |
 | RL-based ensemble expert selection | N/A | ✓ |
-| Classical RL trading policy | ✓ | 🚧 Coming soon |
-| Deep RL trading policy (Double DQN) | ✓ | 🚧 Coming soon |
+| Classical RL trading policy | ✓ | ✓ |
+| Deep RL trading policy (Double DQN) | ✓ | ✓ |
 
 **Legend:** ✓ Implemented · N/A Intentionally outside the current architectural scope · 🚧 Coming soon (planned, not yet implemented).
 
-Offline and online refer to historical-data and live-data workflows, respectively. Online RL-assisted forecasting can operate with either offline-trained or continuously adapting neural networks. Implementation status does not imply completed runtime validation. Planned trading modes are for simulation, not live order execution.
+Offline and online refer to historical-data and live-data workflows, respectively. Online RL-assisted forecasting can operate with either offline-trained or continuously adapting neural networks. Implementation status does not imply completed runtime validation. Trading modes are for simulation, not live order execution.
 
 ## Framework architecture and learning capabilities
 
-The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline workflows described in Section 5. Validation remains in progress.
+The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline and online workflows described in Section 5. Validation remains in progress.
 
 ### Figure 1 — Modular adaptive deep-learning framework
 
@@ -78,9 +78,11 @@ See [Section 5 — Reinforcement learning](#5-reinforcement-learning) for comple
 | RL forecast refinement | `python main.py --config run01 --live-adaptive` |
 | RL online learning | `python main.py --config run01 --live-online-adaptive` |
 | RL ensemble | `python main.py --config run01 --live-ensemble-adaptive` |
-| Recover adaptive RL | `python main.py --rl-resume EXPERIMENT_ID` |
+| Recover adaptive RL or online trading | `python main.py --rl-resume EXPERIMENT_ID` |
 | Classical trading simulation | `python main.py --config run01 --trading-policy` |
 | Deep RL trading simulation | `python main.py --config run01 --deep-trading-policy --rl-config dqn01` |
+| Online classical paper trading | `python main.py --online-trading-policy --rl-trade-minutes 1` |
+| Online Deep RL paper trading | `python main.py --online-deep-trading-policy --rl-config dqn01` |
 
 Trading modes automatically display price and analytics plots. Deep RL asks for input mode and trading interval unless the interval is supplied explicitly.
 
@@ -529,6 +531,17 @@ Trading policy uses a separate tabular Q agent with previous completed bar retur
 ### 5.3. Learned ensemble fusion loss
 Fresh learned standard, online and RL-adaptive ensemble sessions offer an optional numbered loss selection from the central loss registry. Enter or decline to retain MSE; noninteractive runs also default to MSE. Mean ensembles do not prompt. The choice is recorded in `fusion_objective.json` and, for online sessions, checkpoint objective metadata. Recovery reuses the saved model and objective without a new loss prompt; legacy online checkpoints default to MSE. Expert objectives are unchanged.
 
+### Online RL trading (live paper simulation)
+
+```bash
+python main.py --online-trading-policy --rl-trade-minutes 1 --live-limit 10
+python main.py --online-deep-trading-policy --rl-config dqn01 --rl-trade-minutes 1 --live-limit 10
+```
+
+Both modes cold-start a trading agent, use completed UTC market bars, and update only after the next decision close. No exchange orders or expert model updates occur. Deep RL uses the selected independent YAML profile and market/forecast/hybrid prompt; expert forecasts retain native horizons. Online Deep RL uses fixed clipped raw features rather than offline fitted normalization; replay warmup is not reduced. `--live-limit` is elapsed session time in minutes for online trading; zero is unlimited. An in-flight decision transaction may finish before shutdown. Forecasting modes retain their forecast-count limit. Offline episode settings do not govern online learning. Costs, drawdown stop and flat/long/short benchmarks reuse the existing simulator conventions. A missed decision boundary stops the session rather than backfilling hypothetical decisions. Both online trading modes reuse the single-flight TrainingWorker: market acquisition, agent updates, decisions and checkpoint writes execute on the worker; the main thread polls committed results and services the GUI. A decision transaction must still finish within its bar interval; trading does not issue speculative decisions while a previous transaction is running. Logs and agent snapshots are saved; recover committed sessions with `--rl-resume EXPERIMENT_ID` as described below. Both modes open shared price and analytics windows immediately. Display-only spot polling runs independently (approximately every five seconds); completed decision-bar closes drive rewards and learning. The price axis is anchored at the first spot price ±$1,000, with $500 major and $50 minor ticks and one-minute UTC X-axis ticks. Both modes save `trading_price.png` and `trading_dashboard.png`. Use `--no-live-plot` to disable visualization. Plot history starts fresh on recovery. Ending a session reports marked equity, not a forced liquidation. These modes require local runtime validation.
+
+Deep RL permanent defaults are defined in `DeepRLConfig` in `framework/deep_rl_models.py`. The selected YAML profile overrides those defaults; `dqn01.yaml` is the default selection, not a dependency of other profiles. The selected profile must exist, just as for forecasting profiles.
+
 ### 5.4. Deep RL trading (offline)
 
 `--deep-trading-policy` is separate from classical `--trading-policy`. Select one or multiple frozen forecasting experts interactively, or supply `--model-id` / `--ensemble-models`. Expert native-horizon forecasts are separate DQN inputs, not a learned fusion output. Only common reserved expert test timestamps from verified original snapshots are used. These are split chronologically 80/20 for DQN training/test; this repurposes the expert test partition and is not an independent final research test. No expert weights are changed. At startup choose Market only (1), Forecast only (2), or Hybrid (3, default). Market only skips experts and uses selected market history; Forecast only uses expert forecast returns; Hybrid combines forecasts with completed-bar return, body, range and log volume. All modes include current position and fit scaling on DQN training rows only. Market-only dates may differ from expert-held-out dates; align evaluation windows before comparing results. Noninteractive runs default to Hybrid. Deep RL prompts for trading horizon in minutes (default 1) unless the existing `--rl-trade-minutes` is supplied; noninteractive Deep RL defaults to 1 minute. Classical RL is unchanged. Missing decision bars are rejected. The existing trading environment and benchmarks are shared.
@@ -540,7 +553,7 @@ python main.py --config run01 --deep-trading-policy --rl-config dqn01 --deep-rl-
 
 Deep RL automatically caps replay warmup at half the maximum training transitions per episode (minimum one), and caps batch size at the effective warmup. Configured and effective settings are logged and saved; YAML is unchanged. Short histories or early drawdown exits can still limit learning; zero-update runs fail explicitly.
 
-Independent profiles are under `configs/deep_rl/`; `--rl-config` accepts a profile name or YAML path. `--deep-rl-episodes` and `--deep-rl-learning-rate` override the profile. Other DQN parameters are configured in YAML. The initial Dense Double DQN supports replay, target synchronization, epsilon decay, Adam/AdamW and Huber/MSE/MAE. Only Dense architecture is implemented. Trading interval, costs and drawdown use existing `--rl-*` trading flags. Both trading modes automatically show price/target-position and analytics plots and save `trading_price.png` and `trading_dashboard.png`. Deep RL saves effective config, expert identities, training CSV, online and target Keras models, replay and RNG/counter state, and trading scores/summary. Saved state is for inspection/future recovery; no Deep RL resume, live simulation, or online trading policy yet. The command builder exposes classical and Deep RL trading and adaptive live modes. No exchange orders are placed.
+Independent profiles are under `configs/deep_rl/`; `--rl-config` accepts a profile name or YAML path. `--deep-rl-episodes` and `--deep-rl-learning-rate` override the profile. Other DQN parameters are configured in YAML. The initial Dense Double DQN supports replay, target synchronization, epsilon decay, Adam/AdamW and Huber/MSE/MAE. Only Dense architecture is implemented. Trading interval, costs and drawdown use existing `--rl-*` trading flags. Both offline trading modes automatically show price/target-position and analytics plots and save `trading_price.png` and `trading_dashboard.png`. Deep RL saves effective config, expert identities, training CSV, online and target Keras models, replay and RNG/counter state, and trading scores/summary. Saved state is for inspection/future recovery; no automatic Deep RL trading resume yet; live simulation is available via the separate online operation. The command builder exposes classical and Deep RL trading and adaptive live modes. No exchange orders are placed.
 
 The command builder leaves the trading interval blank by default: Deep RL prompts for it, while classical RL retains its existing 60-minute default. Adaptive online operations expose existing online scheduler and adaptation settings. The reusable fixed-signature DQN training function avoids repeated Keras batch-training tracing.
 
@@ -662,8 +675,9 @@ Additional operation flags:
 | `--online-method`, `--online-learning-rate`, `--online-interval`, `--online-days`, `--online-scope` | Online adaptation controls |
 | `--live-limit`, `--no-live-plot` | Live execution and display |
 | `--live-adaptive`, `--live-online-adaptive`, `--live-ensemble-adaptive` | RL forecast refinement and adaptive online/ensemble operations |
-| `--rl-resume` | Recover adaptive RL session by experiment ID |
+| `--rl-resume` | Recover adaptive RL or online trading session by experiment ID |
 | `--trading-policy`, `--deep-trading-policy` | Classical and Deep RL offline trading simulations |
+| `--online-trading-policy`, `--online-deep-trading-policy` | Live paper trading and online agent updates |
 | `--rl-config`, `--deep-rl-episodes`, `--deep-rl-learning-rate` | Independent DQN profile and overrides |
 | `--rl-alpha`, `--rl-epsilon`, `--rl-cap` | Tabular RL learning, exploration and forecast adjustment cap |
 | `--rl-trade-minutes`, `--rl-episodes` | Trading decision interval and classical training episodes |
@@ -710,3 +724,7 @@ Suite fine-tuning requires a matching original plan and completed models for all
 Run `python main.py --sift` or independently run `python test_utils/test_mae_analysis.py`. The Command Builder operation **Experiment sifting** and Command Center expose the same workflow. An optional existing `--experiment-dir` selects another experiment root for the CLI. No model is trained or loaded.
 
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
+
+### Online trading session recovery (V9.7)
+
+Stop the original process, then use `python main.py --rl-resume EXPERIMENT_ID`. The two online trading modes restore the committed agent, accounts, pending action, decision cursor and original settings. Double DQN also restores its optimizer, target network and replay buffer. The latest two committed snapshots are retained. Recovery refuses missed decision boundaries rather than inventing retrospective trades; prolonged outages are not supported. Sessions without a committed checkpoint cannot recover. Offline training, suite continuation and offline trading are unchanged.
