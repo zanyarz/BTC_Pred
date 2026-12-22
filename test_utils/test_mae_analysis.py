@@ -24,7 +24,9 @@ def number(value):
 
 def scan(root):
     ranked, unranked, ignored = [], [], []
-    for p in sorted(root.iterdir()):
+    candidates = list(root.iterdir())
+    if (root / "offline").is_dir(): candidates += list((root / "offline").iterdir())
+    for p in sorted(candidates):
         if not p.is_dir() or p.is_symlink() or p.name.startswith(('_', '.')):
             continue
         try:
@@ -130,7 +132,7 @@ def main(root=ROOT):
     if suite_blockers(root) or scan(root) != (ranked, unranked, ignored):
         print('Experiment metadata changed. Nothing deleted.'); return
     for p in remove:
-        if p.is_symlink() or p.parent != root or not p.is_dir():
+        if p.is_symlink() or p.parent not in (root, root / "offline") or not p.is_dir():
             raise RuntimeError(f'Unsafe path: {p}')
     for p in remove:
         shutil.rmtree(p)

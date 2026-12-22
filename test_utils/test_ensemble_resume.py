@@ -26,4 +26,4 @@ class EnsembleResumeTests(unittest.TestCase):
                 import json
                 restored=json.loads((run.path/'live_state.json').read_text())
                 for k in ('identity','last','pending','history','issued','matured','sums','native_pending','native_stats','expired'): self.assertEqual(restored[k],state[k])
-            self.assertEqual(len(list(Path(d).iterdir())),1)
+            self.assertEqual(len([p for p in Path(d).iterdir() if p.is_dir()]),1)

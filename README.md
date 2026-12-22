@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.7
+# BTC OHLCV Research Framework (with Unified Attention) - V9.9
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -364,7 +364,7 @@ Checkpoint selection, early stopping and plateau LR scheduling default to `val_m
 
 The suite trains one fresh model per unique Cartesian combination (16 in the full-grid example). Omitted dimensions inherit the effective configuration, including `--loss` when `--suite-losses` is absent. Explicit suite dimensions appear in child experiment labels (for example `run02_huber_001`). Each child is evaluated on validation data, and results are ranked by common USD MAE, not by training loss. The graphical Command Builder accepts space-separated loss identifiers and shows the model count; the Command Center includes ready-to-run examples. Suite options require `--suite`.
 
-Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Individual training or validation subprocess failures are recorded in suite_progress.json, suite_failures.json and suite_results.csv; subsequent cases continue. Only successful cases are ranked and plotted. A suite with child failures is marked completed_with_failures; if all fail, no comparison plot is generated. Dataset integrity errors and interruptions still abort the suite. Interrupted suites do not automatically resume. Suite reports are stored as uniquely prefixed `suite_*` files in the reserved `experiments/_suites/` directory (or under the configured experiment root). No per-suite directory is created. Model discovery and experiment resolution exclude this reserved directory. Each trained model occupies one top-level experiment folder; validation and test evaluations are stored in `experiments/MODEL_ID/evaluations/SPLIT/EVALUATION_ID/`. Suite children return explicit result paths, so concurrent runs cannot be confused by directory scanning. Concurrent training still shares hardware and requires an unchanged dataset. Existing folders are not migrated.
+Add `--suite-calibrate` for validation calibration. Suites run sequentially on a pinned dataset and compare validation results with consistent boundaries and persistence baselines. Individual training or validation subprocess failures are recorded in suite_progress.json, suite_failures.json and suite_results.csv; subsequent cases continue. Only successful cases are ranked and plotted. A suite with child failures is marked completed_with_failures; if all fail, no comparison plot is generated. Dataset integrity errors and interruptions still abort the suite. Interrupted suites do not automatically resume. Suite reports are stored as uniquely prefixed `suite_*` files in the reserved `experiments/_suites/` directory (or under the configured experiment root). No per-suite directory is created. Model discovery and experiment resolution exclude this reserved directory. Each trained model occupies one experiment folder under offline/; validation and test evaluations are stored in `experiments/offline/MODEL_ID/evaluations/SPLIT/EVALUATION_ID/`. Suite children return explicit result paths, so concurrent runs cannot be confused by directory scanning. Concurrent training still shares hardware and requires an unchanged dataset. Existing folders are not migrated.
 
 ### 3.7. Evaluate and visualize
 
@@ -372,7 +372,7 @@ Add `--suite-calibrate` for validation calibration. Suites run sequentially on a
 python main.py --evaluate validation --model-id MODEL_ID
 python main.py --evaluate validation --model-id MODEL_ID --calibrate --plot
 python main.py --evaluate test --model-id MODEL_ID --plot
-python -m framework.dashboard experiments/EVAL_ID
+python -m framework.dashboard experiments/offline/MODEL_ID/evaluations/validation/EVAL_ID
 ```
 
 Calibration is validation-only; use `--calibration-window 120 --calibration-minimum 20` to customize it. The original model dataset is selected for evaluation unless explicitly overridden; matching dataset content is required. Use validation for model selection and reserve test data for final assessment. Compare USD MAE, persistence improvement, directional accuracy and return diagnostics at identical target timestamps. If a test partition is used to train ensemble fusion, it is no longer independent final test data.
@@ -587,6 +587,34 @@ The GUI generates commands for execution in the activated terminal. `command_cen
 
 Each experiment has a unique ID under `experiments/` (override with `--experiment-dir`). New IDs use readable sequential names, e.g. `run14_001`, `run14_002`, `run14_001_r01`, `run14_001_r02`. Custom `--exp-name` supplies the base label; otherwise training uses the YAML profile and live operations use their mode. Suite children use profile and explicitly swept values; the custom suite name labels the report. Continuations retain their lineage and ignore custom naming overrides. Legacy timestamp IDs remain valid; their new continuations use a short label with a deterministic legacy lineage digest. Allocation is atomic within each experiment root; deleted highest-numbered IDs may be reused. Timestamps and parent identity are recorded in metadata. Existing folders are never renamed. Keep complete experiment directories, not just weights.
 
+Directory convention (relative to the experiment root):
+
+```text
+experiments/
+  offline/                       # Training, preparation, inspection, updates
+    run05_mae_001/
+      evaluations/validation/<evaluation_id>/
+      evaluations/test/<evaluation_id>/
+  live/                          # Individual live and adaptive forecasts
+  online/                        # Individual online and online adaptive forecasts
+  ensemble/                      # All ensemble forecasting modes
+    ensemble_adaptive_001/online_snapshots/<generation>/
+  trading/
+    classical/                   # Offline and online tabular RL
+      online_trading_policy_001/trading_snapshots/<generation>/state.json
+    deep/                        # Offline and online Deep RL
+      online_deep_trading_policy_001/trading_snapshots/<generation>/
+        state.json
+        model.keras
+        target.keras
+        replay.npz
+  _suites/                       # Suite reports
+```
+
+Categories are selected by execution mode, not the custom name. Directories are created on demand. IDs are allocated under a shared root lock across categories; nested evaluation IDs are local to their split. Existing flat runs remain readable; move complete offline runs into `offline/` manually, preserving original dataset snapshots and metadata. No automatic migration or deletion is performed. SIFT continues to protect unfinished suites and only ranks offline training runs. The experiment root contains a hidden allocation lock file.
+
+Each online trading experiment keeps its settings, logs, results, plots and checkpoint pointer at its root. Agent state and pending decisions are stored only in committed snapshots; Deep RL model, target and replay files are not duplicated at the root. At most two committed generations are retained after a successful checkpoint. Offline policy exports remain unchanged. Existing experiment directories and legacy exports are not migrated or deleted automatically. Trading recovery reuses the original experiment directory. Existing individual live and online forecasting continuation behavior is unchanged.
+
 | Artifacts (where applicable) | Purpose |
 |---|---|
 | `config.json`, `config_source.yaml`, `environment.json`, `status.json`, `experiment.log` | Effective settings, provenance, status and progress |
@@ -600,7 +628,10 @@ Each experiment has a unique ID under `experiments/` (override with `--experimen
 | `ensemble_models.json`, `expert_scores.csv`, `fusion.keras`, `fusion_scaling.json` | Ensemble membership and fusion |
 | `online_objectives.json`, `online_latest.json`, `online_snapshots/` | Online objectives and committed recovery state |
 | `suite_plan.json`, `suite_progress.json`, `suite_failures.json`, `suite_results.csv`, `suite_comparison.png` | Suite plan, progress, loss-aware validation ranking and comparison plot |
-| `trading_policy.json`, `trading_scores.csv`, `trading_summary.json` | Classical RL policy and benchmark results |
+| `trading_policy.json` | Offline classical RL policy export |
+| `deep_rl.keras`, `deep_rl_target.keras`, `deep_rl_state.json`, `deep_rl_replay.npz` | Offline Deep RL exports |
+| `trading_scores.csv`, `trading_summary.json` | Trading benchmark results (offline and online) |
+| `online_trading_config.json`, `trading_recovery.json`, `trading_latest.json`, `trading_snapshots/` | Online trading settings and authoritative committed recovery state |
 | `trading_price.png`, `trading_dashboard.png` | Classical and Deep RL trading plots |
 | `fusion_objective.json` | Selected learned fusion loss |
 | `logs/exp_cmds_log.txt` | Invocation history, including failed commands |

@@ -88,5 +88,12 @@ class OnlineTradingTests(unittest.TestCase):
             self.assertEqual(len(worker_threads),2)
             self.assertEqual(len(set(worker_threads)),1)
             self.assertNotIn(serving_thread,worker_threads)
-            self.assertEqual(json.loads((path/'trading_policy.json').read_text())['updates'],1)
+            pointer=json.loads((path/'trading_latest.json').read_text())
+            root=path/'trading_snapshots'
+            self.assertEqual({p.name for p in root.iterdir()}, {pointer['generation'],pointer['previous']})
+            state=json.loads((root/pointer['generation']/'state.json').read_text())
+            self.assertEqual(state['agent']['updates'],1)
+            self.assertIsNotNone(state['pending'])
+            for name in ('trading_policy.json','deep_rl.keras','deep_rl_target.keras','deep_rl_state.json','deep_rl_replay.npz','online_trading_pending.json'):
+                self.assertFalse((path/name).exists(),name)
             self.assertTrue((path/'trading_scores.csv').exists())

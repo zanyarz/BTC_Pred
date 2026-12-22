@@ -157,11 +157,6 @@ def run_online_trading(run,args,experts=(),cfg=None):
             run.logger.info('Online trading | settled=%d | reward=%.6f | equity=%.6f | updates=%d | loss=%s',count,reward,accounts['rl']['equity'],agent.updates,loss)
             settled=(last,previous,actions.copy(),reward,copy.deepcopy(accounts))
             run.save('trading_summary.json',{k:dict(return_pct=100*(v['equity']-1),drawdown_pct=100*(1-v['equity']/v['peak']),**v) for k,v in accounts.items()})
-            if cfg is None: run.save('trading_policy.json',agent.dump())
-            else:
-                agent.model.save(run.path/'deep_rl.keras'); agent.target.save(run.path/'deep_rl_target.keras')
-                run.save('deep_rl_state.json',dict(steps=agent.steps,updates=agent.updates,rng=agent.rng.bit_generator.state))
-                np.savez_compressed(run.path/'deep_rl_replay.npz',**dict(zip(('states','actions','rewards','next_states','done'),map(np.asarray,zip(*agent.replay)))))
             if done:
                 checkpoint(run,agent,dict(accounts=accounts,count=count,last=end,pending=None,width=len(features)+1,chart_provider=provider[0]),deep=cfg is not None)
                 return dict(end=end,current=current,settled=settled,actions=None,accounts=copy.deepcopy(accounts),terminal=True,duration=time.monotonic()-started)
@@ -171,7 +166,6 @@ def run_online_trading(run,args,experts=(),cfg=None):
         actions.update({k:a for k,a in [('flat',0),('long',1),('short',2)] if not accounts[k]['done']})
         pending=(current,s,actions); last=end
         checkpoint(run,agent,dict(accounts=accounts,count=count,last=last,pending=[current,s.tolist() if cfg is not None else s,actions],width=len(features)+1,chart_provider=provider[0]),deep=cfg is not None)
-        run.save('online_trading_pending.json',dict(close=end,price=current,state=s.tolist() if cfg is not None else s,actions=actions,accounts=accounts))
         run.logger.info('Paper decision | close=%d | price=%.2f | action=%d',end,current,actions['rl'])
         return dict(end=end,current=current,settled=settled,actions=actions.copy(),accounts=copy.deepcopy(accounts),terminal=False,duration=time.monotonic()-started)
 

@@ -201,6 +201,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     from framework.async_training import TrainingWorker
     from framework.live import fetch_developing, append
     from framework.live_ensemble import mean_price,fit_fusion,info_box
+    from framework.experiment_resolver import resolve
     root=args.experiment_dir; mode=args.online_method; interval=args.online_interval or (1 if mode=='incremental' else 5)
     scope=choose_scope(method,getattr(args,'online_scope',None))
     days=[e.cfg.historical_days or getattr(args,'online_days',None) for e in experts]
@@ -220,7 +221,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             m.optimizer.learning_rate.assign(args.online_learning_rate)
         return m
     if args.online_resume:
-        old=root/args.online_resume; folder=old/'online_snapshots'/read(old/'online_latest.json')['generation']; state=read(folder/'state.json')
+        old=resolve(root,args.online_resume); folder=old/'online_snapshots'/read(old/'online_latest.json')['generation']; state=read(folder/'state.json')
         if {**LR_DEFAULTS, **state['settings']}!=settings: raise ValueError('Recovery settings mismatch')
         state['settings']=settings
         if method=='learned':
@@ -229,7 +230,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             run.save('fusion_objective.json', {'loss': fusion_loss})
         frame=load_data(folder/'dataset.csv',None)[COLUMNS]; fs=state['fs']
     else:
-        sources=[read(root/e.id/'data_source.json') for e in experts]
+        sources=[read(resolve(root,e.id)/'data_source.json') for e in experts]
         if len({s['sha256'] for s in sources})!=1: raise ValueError('Online experts must share snapshot content')
         for s in sources:
             if digest(Path(s['path']))!=s['sha256']: raise ValueError('Original snapshot hash mismatch')
@@ -241,7 +242,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         last=int(frame.Timestamp.iloc[-1])+60
         state=dict(settings=settings,expert_pending=[],total=0,sums=[0.,0.,0.],last=last,trained=[last]*len(experts),epoch=last,pending=[],native_pending=[],history=[],fusion_rows=[],fusion_trained=0,issued=0,generation=0,fs=fs)
     for i,e in enumerate(experts):
-        path=folder/f'expert_{i}.keras' if args.online_resume else root/e.id/'model.keras'
+        path=folder/f'expert_{i}.keras' if args.online_resume else resolve(root,e.id)/'model.keras'
         e.model=load(path,False); saved_models.append(load(path,scope in ('experts','both'))); models.append(saved_models[-1] if scope in ('experts','both') else None)
     if method=='learned':
         path=folder/'fusion.keras' if args.online_resume else run.path/'fusion.keras'

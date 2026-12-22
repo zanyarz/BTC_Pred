@@ -20,7 +20,8 @@ def discover_experts(root):
     from framework.model import get_builder
     from tensorflow import keras
     experts=[]
-    for path in sorted(Path(root).glob('*/model.keras')):
+    from framework.experiment_paths import folders
+    for path in sorted(p/'model.keras' for p in folders(root) if (p/'model.keras').is_file()):
         folder=path.parent
         if folder.name == SUITE_REPORT_DIR: continue
         try:

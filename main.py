@@ -126,7 +126,7 @@ def write_suite_receipt(path, value):
 
 if __name__ == '__main__':
     append_command_history()
-    p = argparse.ArgumentParser(description='V9.7 BTC OHLCV research framework')
+    p = argparse.ArgumentParser(description='V9.9 BTC OHLCV research framework')
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
@@ -330,8 +330,8 @@ if __name__ == '__main__':
                     lookup={e.id:e for e in experts}
                     if len(set(ids))!=len(ids) or any(i not in lookup for i in ids): raise ValueError('Invalid expert IDs')
                     experts=[lookup[i] for i in ids]
-                path=profile.data_path if args.online_deep_trading_policy else Path(__import__('framework.registry',fromlist=['read']).read(Path(args.experiment_dir)/experts[0].id/'data_source.json')['path'])
-            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,exp_name=args.exp_name or ('online_deep_trading_policy' if args.online_deep_trading_policy else 'deep_trading_policy')) as run:
+                path=profile.data_path if args.online_deep_trading_policy else Path(__import__('framework.registry',fromlist=['read']).read(resolve(args.experiment_dir,experts[0].id)/'data_source.json')['path'])
+            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,category='trading/deep',exp_name=args.exp_name or ('online_deep_trading_policy' if args.online_deep_trading_policy else 'deep_trading_policy')) as run:
                 if args.online_deep_trading_policy:
                     from framework.online_trading_policy import run_online_trading
                     run_online_trading(run,args,experts,cfg)
@@ -341,13 +341,13 @@ if __name__ == '__main__':
         sys.exit(0)
     if args.online_trading_policy:
         from framework.online_trading_policy import run_online_trading
-        with Experiment(profile,False,args.experiment_dir,exp_name=args.exp_name or "online_trading_policy") as run:
+        with Experiment(profile,False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or "online_trading_policy") as run:
             run_online_trading(run,args)
         sys.exit(0)
     if args.trading_policy:
         from framework.trading_policy import run_trading_policy
         path=args.data or latest_dataset(Config().data_path)
-        with Experiment(replace(profile,data_path=path,historical_days=args.days or None),False,args.experiment_dir,exp_name=args.exp_name or 'trading_policy') as run:
+        with Experiment(replace(profile,data_path=path,historical_days=args.days or None),False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or 'trading_policy') as run:
             run.fingerprint(); run_trading_policy(load_data(path,args.days or None),run,args)
         sys.exit(0)
     if args.live_online or args.live_ensemble_online:
@@ -374,7 +374,7 @@ if __name__ == '__main__':
                 explicit_horizon=args.online_resume or 'horizon' in explicit
                 h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
                 args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
-                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
+                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,category='ensemble',exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
                     run_live_ensemble_online(experts,h,run,args,method,strategy)
             else:
                 if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
@@ -387,7 +387,7 @@ if __name__ == '__main__':
                     if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
                     experts=[experts[i-1]]
                 args.online_scope=choose_scope('individual',args.online_scope)
-                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
+                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,category='online',exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
                     run_live_online(experts[0],run,args)
         except ValueError as exc: p.error(str(exc))
         except (EOFError,KeyboardInterrupt): sys.exit(130)
@@ -397,7 +397,7 @@ if __name__ == '__main__':
     if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or args.online_learning_rate!=1e-5: p.error('Online options require online mode')
     if args.live_resume and not args.rl_settings:
         from framework.registry import read
-        folder=Path(args.experiment_dir)/args.live_resume
+        folder=resolve(args.experiment_dir,args.live_resume)
         try:
             state=read(folder/'live_state.json')
             if state.get('live_mode')=='ensemble_rolling_v1':
@@ -423,7 +423,7 @@ if __name__ == '__main__':
             experts=discover_experts(args.experiment_dir)
             explicit_horizon=any(a=="--horizon" or a.startswith("--horizon=") for a in sys.argv[1:])
             horizon,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
-            with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,exp_name=args.exp_name or "ensemble") as run:
+            with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,category='ensemble',exp_name=args.exp_name or "ensemble") as run:
                 run_live_ensemble(experts,replace(profile,horizon=horizon),run,args.calibration_window,args.calibration_minimum,method,args.experiment_dir,plot=not args.no_live_plot,limit=args.live_limit,strategy=strategy)
         except ValueError as exc: p.error(str(exc))
         except (EOFError, KeyboardInterrupt): sys.exit(130)
@@ -434,7 +434,7 @@ if __name__ == '__main__':
         if not args.live: p.error("--live-resume requires --live")
         from framework.registry import read
         if Path(args.live_resume).name != args.live_resume: p.error("Expected experiment ID")
-        recovery=read(args.experiment_dir/args.live_resume/"live_state.json")
+        recovery=read(resolve(args.experiment_dir,args.live_resume)/"live_state.json")
         if recovery.get("rl_settings") and not args.rl_settings: p.error("Use --rl-resume for adaptive sessions")
         if args.model_id and args.model_id != recovery["identity"]["model_id"]: p.error("Recovery model mismatch")
         args.model_id=recovery["identity"]["model_id"]
@@ -482,7 +482,7 @@ if __name__ == '__main__':
         from framework.data_updater import update_dataset
         if args.buffer_minutes < 0:
             p.error('Buffer must be nonnegative')
-        with Experiment(replace(profile, data_path=source), False, args.experiment_dir, exp_name='fine_tune_update') as update:
+        with Experiment(replace(profile, data_path=source), False, args.experiment_dir,category='offline', exp_name='fine_tune_update') as update:
             return update_dataset(source, update, args.buffer_minutes).resolve()
     if args.suite_resume:
         from framework.suite import SuiteReport
@@ -500,7 +500,7 @@ if __name__ == '__main__':
         if args.buffer_minutes < 0: p.error('Buffer must be nonnegative')
         from framework.experiment import Experiment
         from framework.data_updater import update_dataset
-        with Experiment(replace(profile,data_path=args.data),False,args.experiment_dir, exp_name=args.exp_name or "update") as run:
+        with Experiment(replace(profile,data_path=args.data),False,args.experiment_dir,category='offline', exp_name=args.exp_name or "update") as run:
             update_dataset(args.data,run,args.buffer_minutes)
         sys.exit(0)
     if args.evaluate:
@@ -610,7 +610,7 @@ if __name__ == '__main__':
             identity=dict(model_id=parent.name, model_sha256=digest(parent/"model.keras"), preprocessing_sha256=digest(parent/"preprocessing.json"), scaling_sha256=digest(parent/"target_scaling.json"), horizon=cfg.horizon, window=args.calibration_window, minimum=args.calibration_minimum)
             if recovery and recovery["identity"] != identity: p.error("Recovery identity mismatch")
             try:
-                with Experiment(cfg,False,args.experiment_dir, exp_name=args.exp_name or ("adaptive" if args.rl_settings else "live")) as run:
+                with Experiment(cfg,False,args.experiment_dir,category='live', exp_name=args.exp_name or ("adaptive" if args.rl_settings else "live")) as run:
                     run.save('parent_model.json',{'experiment':str(parent.resolve())})
                     run.save('preprocessing.json',meta); run.save('target_scaling.json',scaling)
                     run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume,rl_settings=args.rl_settings)
@@ -658,7 +658,7 @@ if __name__ == '__main__':
     args.prepare=args.prepare or args.train
     from framework.experiment import Experiment
     import numpy as np
-    with Experiment(cfg, args.prepare, args.experiment_dir, train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
+    with Experiment(cfg, args.prepare, args.experiment_dir,category='offline', train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
         if args.suite_child_receipt:
             write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))
         fingerprint = run.fingerprint()

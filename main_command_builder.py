@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V9.7 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V9.9 command builder. Generates commands only."""
 
 import csv
 

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from framework.experiment_resolver import resolve
 
 import pandas as pd
 
@@ -194,7 +195,7 @@ def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, pare
                 root = Path(args.experiment_dir).resolve()
                 parents = [e['row']['model_id'] for e in old_state]
                 for parent in parents:
-                    if Path(parent).name != parent or read(root / parent / 'status.json')['status'] != 'completed' or read(root / parent / 'data_source.json')['sha256'] != sha:
+                    if Path(parent).name != parent or read(resolve(root,parent) / 'status.json')['status'] != 'completed' or read(resolve(root,parent) / 'data_source.json')['sha256'] != sha:
                         raise ValueError('Invalid original suite model')
                 updated = refresh()
                 new_cfg = replace(cfg, data_path=updated)
@@ -249,7 +250,7 @@ def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, pare
         entry = state[index]
         if entry.get('row'):
             row = entry['row']
-            model_path = Path(args.experiment_dir).resolve() / row['model_id']
+            model_path = resolve(root,row['model_id'])
             evaluation_path = Path(args.experiment_dir).resolve() / row['evaluation_path']
             if read(model_path / 'status.json')['status'] != 'completed' or read(evaluation_path / 'status.json')['status'] != 'completed':
                 raise ValueError('Completed suite case artifacts are missing or incomplete')
@@ -339,12 +340,12 @@ def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, pare
         stage = 'training'
         model = None
         try:
-            model = previous('training', root)
+            model = previous('training', root / 'offline')
             if model is None:
                 if entry.get('fine_tune_parent'):
-                    model = launch(common + ['--exp-name', label, '--resume', '--model-id', entry['fine_tune_parent']], root, 'training')
+                    model = launch(common + ['--exp-name', label, '--resume', '--model-id', entry['fine_tune_parent']], root / 'offline', 'training')
                 else:
-                    model = launch(common + ['--exp-name', label, '--from-scratch'], root, 'training')
+                    model = launch(common + ['--exp-name', label, '--from-scratch'], root / 'offline', 'training')
             elif read(model / 'status.json')['status'] != 'completed':
                 if read(model / 'status.json')['status'] == 'running':
                     raise ValueError('Child still marked running; verify it has stopped before recovery')
@@ -355,7 +356,7 @@ def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, pare
                 # The individual trainer verifies checkpoint hashes and optimizer state.
                 model = launch(['--config', args.config, '--experiment-dir', str(root),
                                 '--resume', '--model-id', model.name, '--epochs', str(remaining)],
-                               root, 'training')
+                               root / 'offline', 'training')
             if read(model / 'data_source.json')['sha256'] != sha:
                 raise ValueError('Suite child dataset differs')
 

@@ -29,9 +29,9 @@ class SuiteResumeTests(unittest.TestCase):
                     folder = expected_root / 'eval'
                 elif '--resume' in flags:
                     self.assertEqual(flags[flags.index('--epochs')+1], '7')
-                    folder = root / 'second_r01'
+                    folder = expected_root / 'second_r01'
                 else:
-                    folder = root / ('first' if '--seed' in flags and flags[flags.index('--seed')+1]=='42' else 'second')
+                    folder = expected_root / ('first' if '--seed' in flags and flags[flags.index('--seed')+1]=='42' else 'second')
                 folder.mkdir(parents=True)
                 (receipt_root/'result.txt').write_text(str(folder))
                 save(folder,'data_source.json',{'sha256':sha})

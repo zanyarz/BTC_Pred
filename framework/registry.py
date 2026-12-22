@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from framework.experiment_paths import folders
 
 SUITE_REPORT_DIR = "_suites"
 
@@ -26,7 +27,7 @@ def creation_key(folder):
 
 def discover(root, cfg, resume=False):
     found=[]
-    for folder in sorted({p.parent for p in Path(root).glob('*/model.keras')} | ({p.parent for p in Path(root).glob('*/training_state.json')} if resume else set()), key=creation_key, reverse=True):
+    for folder in sorted({p for p in folders(root) if (p/'model.keras').is_file() or (resume and (p/'training_state.json').is_file())}, key=creation_key, reverse=True):
         if folder.name == SUITE_REPORT_DIR: continue
         try:
             config=read(folder/'config.json')

@@ -1,5 +1,6 @@
 """Resolve experiment references and restore saved settings without loading TensorFlow."""
 from pathlib import Path
+from framework.experiment_paths import folders
 from framework.registry import read, SUITE_REPORT_DIR
 
 
@@ -9,18 +10,19 @@ def resolve(root, reference, required=None):
     if not ref:
         raise ValueError('Experiment reference is empty')
     p = Path(ref).expanduser()
+    candidates = list(folders(root))
     if p.name != ref or p.is_absolute():
         matches = [p.resolve()] if p.is_dir() else []
-    elif (root / ref).is_dir():
-        matches = [(root / ref).resolve()]
+    elif any(p.name == ref for p in candidates):
+        matches = [p.resolve() for p in candidates if p.name == ref]
     else:
-        matches = sorted(p.resolve() for p in root.glob('*') if p.is_dir() and p.name.endswith('_' + ref))
+        matches = sorted(p.resolve() for p in candidates if p.is_dir() and p.name.endswith('_' + ref))
     if len(matches) != 1:
         raise ValueError('Unknown experiment: '+ref if not matches else 'Ambiguous experiment: '+', '.join(p.name for p in matches))
     folder = matches[0]
     if folder.name == SUITE_REPORT_DIR:
         raise ValueError("Reserved suite report directory is not an experiment")
-    if folder.parent != root:
+    if folder not in {p.resolve() for p in candidates}:
         raise ValueError('Experiment must belong to --experiment-dir: '+str(root))
     if required and not (folder / required).is_file():
         raise ValueError(f'{folder.name} is not a compatible experiment ({required} missing)')

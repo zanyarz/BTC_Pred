@@ -56,7 +56,8 @@ def heldout_rows(root, experts, horizon):
     sources = []
     cache = {}
     for i, e in enumerate(experts):
-        folder = Path(root)/e.id
+        from framework.experiment_resolver import resolve
+        folder = resolve(root,e.id)
         source = read(folder/'data_source.json')
         path = Path(source['path'])
         if not path.is_file():
