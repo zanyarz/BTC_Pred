@@ -30,6 +30,20 @@ def device_call(operation, function, *args, **kwargs):
         return function(*args, **kwargs)
 
 
+def model_inputs(model, x):
+    """Match a single-input model's declared container, including saved Functional models."""
+    import tensorflow as tf
+    try:
+        structure = model.input
+    except (AttributeError, ValueError):
+        return x
+    if structure is None or not tf.nest.is_nested(structure):
+        return x
+    if len(tf.nest.flatten(structure)) != 1:
+        raise ValueError('Expected a single-input model')
+    return tf.nest.pack_sequence_as(structure, [x])
+
+
 def on_device(operation):
     def decorate(function):
         @wraps(function)

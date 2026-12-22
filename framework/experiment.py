@@ -61,7 +61,17 @@ class Experiment:
         destination = base / category if category else base
         if resume_id is not None:
             self.id = resume_id
-            destination = resolve(base, resume_id).parent
+            existing = resolve(base, resume_id)
+            self.id = existing.name
+            destination = existing.parent
+            config_path = existing / 'config.json'
+            if config_path.is_file():
+                saved = json.loads(config_path.read_text())
+                self.exp_name = saved.get('exp_name') or self.id
+                self.lineage_id = saved.get('lineage_id')
+                self.parent_id = saved.get('parent_id')
+            else:
+                self.exp_name = self.id
         elif parent_id is not None:
             parent = resolve(base, parent_id)
             destination = parent.parent

@@ -374,7 +374,7 @@ if __name__ == '__main__':
                 explicit_horizon=args.online_resume or 'horizon' in explicit
                 h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
                 args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
-                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,category='ensemble',exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
+                with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,category='ensemble',resume_id=args.online_resume,exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
                     run_live_ensemble_online(experts,h,run,args,method,strategy)
             else:
                 if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: raise ValueError('Ensemble options require ensemble mode')
@@ -387,7 +387,7 @@ if __name__ == '__main__':
                     if not 1<=i<=len(experts): raise ValueError('Invalid expert number')
                     experts=[experts[i-1]]
                 args.online_scope=choose_scope('individual',args.online_scope)
-                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,category='online',exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
+                with Experiment(replace(profile,horizon=experts[0].cfg.horizon,**options(args)),False,args.experiment_dir,category='online',resume_id=args.online_resume,exp_name=args.exp_name or ('online_adaptive' if args.rl_settings else 'online')) as run:
                     run_live_online(experts[0],run,args)
         except ValueError as exc: p.error(str(exc))
         except (EOFError,KeyboardInterrupt): sys.exit(130)
@@ -610,10 +610,10 @@ if __name__ == '__main__':
             identity=dict(model_id=parent.name, model_sha256=digest(parent/"model.keras"), preprocessing_sha256=digest(parent/"preprocessing.json"), scaling_sha256=digest(parent/"target_scaling.json"), horizon=cfg.horizon, window=args.calibration_window, minimum=args.calibration_minimum)
             if recovery and recovery["identity"] != identity: p.error("Recovery identity mismatch")
             try:
-                with Experiment(cfg,False,args.experiment_dir,category='live', exp_name=args.exp_name or ("adaptive" if args.rl_settings else "live")) as run:
+                with Experiment(cfg,False,args.experiment_dir,category='live', resume_id=args.live_resume, exp_name=args.exp_name or ("adaptive" if args.rl_settings else "live")) as run:
                     run.save('parent_model.json',{'experiment':str(parent.resolve())})
                     run.save('preprocessing.json',meta); run.save('target_scaling.json',scaling)
-                    run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=args.live_resume,rl_settings=args.rl_settings)
+                    run_live(model,cfg,meta,scaling,run,args.calibration_window,args.calibration_minimum,plot=not args.no_live_plot,limit=args.live_limit,identity=identity,recovery=recovery,previous=read(run.path/'live_config.json').get('previous_session') if recovery else None,rl_settings=args.rl_settings)
             except KeyboardInterrupt:
                 print("Live session stopped. Checkpoint saved.")
                 sys.exit(130)

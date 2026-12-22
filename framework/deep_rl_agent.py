@@ -1,5 +1,5 @@
 """Double DQN with bounded replay; frozen target network."""
-from framework.device import device_call, device_scope, on_device
+from framework.device import device_call, device_scope, on_device, model_inputs
 from collections import deque
 import numpy as np
 from framework.deep_rl_models import build_model
@@ -42,8 +42,9 @@ class DeepAgent:
         def train_step(states,targets):
             with device_scope('Deep RL training'):
                 with tf.GradientTape() as tape:
-                    predictions=self.model(states,training=True)
-                    loss=self.model.compute_loss(x=states,y=targets,y_pred=predictions)
+                    inputs=model_inputs(self.model, states)
+                    predictions=self.model(inputs,training=True)
+                    loss=self.model.compute_loss(x=inputs,y=targets,y_pred=predictions)
                 variables=self.model.trainable_variables
                 gradients=tape.gradient(loss,variables)
                 self.model.optimizer.apply_gradients(zip(gradients,variables))
@@ -54,15 +55,15 @@ class DeepAgent:
     def choose(self,s,training=True):
         c=self.cfg; eps=c['epsilon_end']+(c['epsilon_start']-c['epsilon_end'])*max(0,1-self.steps/c['epsilon_decay_steps'])
         if training and self.rng.random()<eps: return int(self.rng.integers(3))
-        return int(np.argmax(np.asarray(self.model(s[None],training=False))[0]))
+        return int(np.argmax(np.asarray(self.model(model_inputs(self.model, s[None]),training=False))[0]))
     @on_device('Deep RL training')
     def observe(self,s,a,r,ns,done):
         self.replay.append((s,a,r,ns,done)); self.steps+=1; c=self.cfg
         if len(self.replay)<c['replay_warmup'] or self.steps%c['train_interval']: return None
         rows=[self.replay[i] for i in self.rng.choice(len(self.replay),c['batch_size'],replace=False)]
         s,a,r,ns,d=map(np.asarray,zip(*rows)); idx=np.arange(len(a))
-        q=np.asarray(self.model(s,training=False)).copy(); future=np.asarray(self.target(ns,training=False))
-        v=future[idx,np.argmax(np.asarray(self.model(ns,training=False)),axis=1)] if c['double_dqn'] else future.max(1)
+        q=np.asarray(self.model(model_inputs(self.model, s),training=False)).copy(); future=np.asarray(self.target(model_inputs(self.target, ns),training=False))
+        v=future[idx,np.argmax(np.asarray(self.model(model_inputs(self.model, ns),training=False)),axis=1)] if c['double_dqn'] else future.max(1)
         q[idx,a]=r+c['gamma']*(1-d.astype(float))*v
         loss=float(self._train_step(s.astype(np.float32,copy=False),q.astype(np.float32,copy=False))); self.updates+=1
         if self.updates%c['target_update_interval']==0: self.target.set_weights(self.model.get_weights())

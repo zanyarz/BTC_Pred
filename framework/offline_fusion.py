@@ -1,5 +1,5 @@
 """Build stacking data from frozen experts' reserved historical test windows."""
-from framework.device import device_call, device_scope, on_device
+from framework.device import device_call, device_scope, on_device, model_inputs
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -34,7 +34,7 @@ def build_predict_fn(model, input_shape):
         shape=(None, *input_shape), dtype=tf.float32)])
     def predict_fn(x):
         with device_scope('historical inference'):
-            return model(x, training=False)
+            return model(model_inputs(model, x), training=False)
 
     return predict_fn
 

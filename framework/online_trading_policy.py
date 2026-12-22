@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from framework.rl_agent import Agent, bucket
 from framework.live import candles, append, make_features, reconstruct, ask_price_api, load_price_apis, fetch_chart_price
-from framework.device import device_call
+from framework.device import device_call, model_inputs
 from framework.deep_trading_policy import market_rows, input_features
 
 
@@ -49,7 +49,7 @@ def observation(frame, minutes, mode, experts):
             if list(f.columns)!=e.meta['features']: raise ValueError('Expert feature mismatch')
             x = ((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
             if not np.isfinite(x).all(): raise ValueError('Invalid expert inputs')
-            raw = float(np.asarray(device_call('trading expert inference',e.model,x[None],training=False)).reshape(-1)[0])
+            raw = float(np.asarray(device_call('trading expert inference',e.model,model_inputs(e.model, x[None]),training=False)).reshape(-1)[0])
             pred = float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target))
             if not np.isfinite(pred) or pred<=0: raise ValueError('Invalid expert forecast')
             row[f'expert_{i}'] = pred

@@ -1,6 +1,10 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V10.1
+# BTC OHLCV Research Framework (with Unified Attention) - V10.3
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
+
+V10.3 standardizes all seven live forecasting modes on in-place recovery: the selected experiment ID, name and directory are retained. Fresh sessions still allocate new IDs using existing prefixes. Stop the original process before recovery. Existing segments are not merged or renamed. CSV logs append; status and summary files reflect the latest invocation. Runtime validation is pending.
+
+V10.2 adds single-input container compatibility for direct Keras inference and online training, including saved Functional models. Runtime validation of this fix is pending.
 
 V10.1 is a documentation and command-reference synchronization release for V10.0: five configurable offline/online Double DQN architectures, causal temporal evaluation and updated environment profiles. Stage 1 passed 134 regression tests and Stage 2 passed 12 targeted tests; final full regression, online temporal learning/recovery and non-Mac platform validation remain pending.
 
@@ -503,7 +507,7 @@ python main.py --online-resume ONLINE_ID
 python main.py --online-resume ONLINE_ID
 ```
 
-The framework restores saved mode, experts, fusion where applicable, optimizer state, objectives, training cursors and committed generation. Recovery creates a new experiment segment. The latest two committed snapshots are retained in `online_snapshots/`; `online_latest.json` identifies the current checkpoint. Do not recover the same checkpoint concurrently.
+The framework restores saved mode, experts, fusion where applicable, optimizer state, objectives, training cursors and committed generation. Recovery continues in the selected existing experiment directory. The latest two committed snapshots are retained in `online_snapshots/`; `online_latest.json` identifies the current checkpoint. Do not recover the same checkpoint concurrently.
 
 **Static live session (individual or ensemble):** mode is detected from the checkpoint.
 
@@ -511,7 +515,7 @@ The framework restores saved mode, experts, fusion where applicable, optimizer s
 python main.py --live-resume LIVE_ID
 ```
 
-This restores the saved model identity and calibration settings in a new segment. Use the same display provider when prompted. Ensemble recovery instead continues in the original directory, restoring expert identities, saved fusion, pending forecasts, metrics and display settings. Stop the original process before recovery.
+Both modes continue in the selected existing directory. Individual recovery restores model identity and calibration settings; use the same display provider when prompted. Ensemble recovery restores expert identities, saved fusion, pending forecasts, metrics and display settings. Stop the original process before recovery.
 
 ## 5. Reinforcement learning
 
@@ -619,7 +623,7 @@ experiments/
 
 Categories are selected by execution mode, not the custom name. Directories are created on demand. IDs are allocated under a shared root lock across categories; nested evaluation IDs are local to their split. Existing flat runs remain readable; move complete offline runs into `offline/` manually, preserving original dataset snapshots and metadata. No automatic migration or deletion is performed. SIFT continues to protect unfinished suites and only ranks offline training runs. The experiment root contains a hidden allocation lock file.
 
-Each online trading experiment keeps its settings, logs, results, plots and checkpoint pointer at its root. Agent state and pending decisions are stored only in committed snapshots; Deep RL model, target and replay files are not duplicated at the root. At most two committed generations are retained after a successful checkpoint. Offline policy exports remain unchanged. Existing experiment directories and legacy exports are not migrated or deleted automatically. Trading recovery reuses the original experiment directory. Existing individual live and online forecasting continuation behavior is unchanged.
+Each online trading experiment keeps its settings, logs, results, plots and checkpoint pointer at its root. Agent state and pending decisions are stored only in committed snapshots; Deep RL model, target and replay files are not duplicated at the root. At most two committed generations are retained after a successful checkpoint. Offline policy exports remain unchanged. Existing experiment directories and legacy exports are not migrated or deleted automatically. Trading recovery reuses the original experiment directory. All seven live forecasting modes also reuse their selected experiment directory on recovery.
 
 | Artifacts (where applicable) | Purpose |
 |---|---|

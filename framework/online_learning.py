@@ -1,5 +1,5 @@
 """Closed-candle adaptive sessions; original artifacts are read-only."""
-from framework.device import device_call, device_scope, on_device
+from framework.device import device_call, device_scope, on_device, model_inputs
 import json,time,shutil
 import numpy as np
 import requests
@@ -148,7 +148,7 @@ def make_incremental_step(model, tf):
     @tf.function(reduce_retracing=True)
     def step(x,y):
         with device_scope('online training'):
-            return model.train_step((x,y))
+            return model.train_step((model_inputs(model, x),y))
     return step
 
 
@@ -161,11 +161,11 @@ def train_generation(models, fusion, batches, fusion_rows, mode, batch_sizes, lo
         if logger: logger.info('%s %s started | samples %d',label,mode,len(y))
         if mode=='incremental':
             for i in range(len(y)):
-                loss=steps[id(model)](x[i:i+1],y[i:i+1]) if steps is not None else model.train_on_batch(x[i:i+1],y[i:i+1])
+                loss=steps[id(model)](x[i:i+1],y[i:i+1]) if steps is not None else model.train_on_batch(model_inputs(model, x[i:i+1]),y[i:i+1])
                 if logger and (i==0 or (i+1)%10==0 or i+1==len(y)):
                     logger.info('%s step %d/%d | metrics %s',label,i+1,len(y),numeric_metrics(loss))
         else:
-            history=model.fit(x,y,epochs=1,batch_size=size,shuffle=False,verbose=0)
+            history=model.fit(model_inputs(model, x),y,epochs=1,batch_size=size,shuffle=False,verbose=0)
             if logger: logger.info('%s epoch metrics %s',label,numeric_metrics(getattr(history,'history',None)))
         after=optimizer_iteration(model)
         expected=len(y) if mode=='incremental' else (len(y)+size-1)//size
@@ -365,7 +365,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                         for e in experts:
                             f=make_features(frame.tail(300),e.cfg.feature_set)
                             x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
-                            raw=float(np.asarray(device_call('online inference', e.model, x[None,:],training=False)).reshape(-1)[0])
+                            raw=float(np.asarray(device_call('online inference', e.model, model_inputs(e.model, x[None,:]),training=False)).reshape(-1)[0])
                             pp.append(float(reconstruct(cp,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
                         if np.isfinite(pp).all() and min(pp)>0:
                             state['native_pending'].append(dict(target_utc=state['last']+60*horizon,current=cp,prices=pp))
@@ -422,8 +422,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch')
                     x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
                     if not np.isfinite(x).all(): raise ValueError('Invalid features')
-                    raw=float(np.asarray(device_call('online inference', e.model, x[None,:],training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
-                p=prices[0] if method=='individual' else mean_price(prices,[e.cfg.horizon for e in experts],horizon,current) if method=='mean' else current*(1+float(np.asarray(device_call('online inference', fusion, fx(prices,current)[None,:],training=False)).reshape(-1)[0])*fs['target_scale']+fs['target_center'])
+                    raw=float(np.asarray(device_call('online inference', e.model, model_inputs(e.model, x[None,:]),training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
+                p=prices[0] if method=='individual' else mean_price(prices,[e.cfg.horizon for e in experts],horizon,current) if method=='mean' else current*(1+float(np.asarray(device_call('online inference', fusion, model_inputs(fusion, fx(prices,current)[None,:]),training=False)).reshape(-1)[0])*fs['target_scale']+fs['target_center'])
                 if not np.isfinite([p,*prices]).all() or min(p,*prices)<=0: raise ValueError('Invalid prediction')
                 correction=float(np.mean(state['history'])) if len(state['history'])>=args.calibration_minimum else 0.
                 row=dict(issue_utc=issue,target_utc=issue+60*horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,expert_prices=json.dumps(prices),generation=state['generation'])
