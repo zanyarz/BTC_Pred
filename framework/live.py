@@ -1,4 +1,5 @@
 """Completed-candle live inference. No orders or model updates."""
+from framework.device import device_call, device_scope, on_device
 import csv
 from pathlib import Path
 from urllib.parse import urlparse
@@ -44,7 +45,7 @@ class Engine:
         if not np.isfinite(x).all(): raise ValueError('Invalid live features')
         c=float(frame.Close.iloc[-1])
         model_start=time.time()
-        raw_output=float(np.asarray(self.model.predict(x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
+        raw_output=float(np.asarray(device_call('forecast inference', self.model.predict, x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
         model_end=time.time()
         y=raw_output*self.scaling['scale'] + self.scaling['center']
         p=float(reconstruct(c,y,self.cfg.target))

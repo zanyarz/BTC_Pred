@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V9.5
+# BTC OHLCV Research Framework (with Unified Attention) - V9.6
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -22,6 +22,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Classical RL trading** — tabular Q-learning with long/short/flat decisions, cost-aware historical simulation and benchmark dashboards.
 - **Deep RL trading** — independent Dense Double DQN, market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval and dynamic replay sizing.
 - **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and experiment-ID-only adaptive session recovery.
+- **Compute placement** — shared GPU-first TensorFlow device scopes for model construction, loading, training, evaluation and inference (including fusion, online workers and Deep RL); CPU when no logical GPU is available. Selected device is reported once per operation category per process; TensorFlow may still place unsupported operations on CPU.
 - **Research observability & reproducibility** — automatic command logging, experiment artifacts, diagnostics, training curves, dataset lineage and unit tests.
 - **Accessible research interfaces** — CLI, interactive Terminal Command Center and graphical Command Builder, with environment profiles for Apple Silicon, NVIDIA and CPU systems.
 

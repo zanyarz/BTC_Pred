@@ -1,3 +1,4 @@
+from framework.device import device_call, device_scope, on_device
 import argparse
 from datetime import datetime, timezone
 import csv
@@ -581,7 +582,7 @@ if __name__ == '__main__':
         from framework.model import get_builder
         get_builder(cfg.model)
         from tensorflow import keras
-        model=keras.models.load_model(parent/'model.keras')
+        model=device_call('model loading', keras.models.load_model, parent/'model.keras')
         meta=read(parent/'preprocessing.json'); scaling=read(parent/'target_scaling.json')
         if model.input_shape[-1]!=len(meta['features']): raise ValueError('Model input mismatch')
         print(f'Loaded {parent.name}: {model.count_params()} parameters')

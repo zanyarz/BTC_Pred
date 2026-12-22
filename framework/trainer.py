@@ -1,3 +1,4 @@
+from framework.device import device_call, device_scope, on_device
 import logging
 import shutil
 import numpy as np
@@ -15,6 +16,7 @@ def assert_finite_checkpoint(model):
             raise FloatingPointError(f'Nonfinite checkpoint variable: {variable.name}')
 
 
+@on_device('offline training')
 def train_model(parts, cfg, run, parent=None, fine_tune=False):
     if fine_tune and parent is None:
         raise ValueError("Fine-tuning requires a parent")
@@ -83,7 +85,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
                 raise FloatingPointError('Nonfinite epoch metrics')
     # Evaluate the inherited checkpoint on the exact current validation split.
     def price_mae(m):
-        pred = m.predict(va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
+        pred = device_call('forecast inference', m.predict, va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
         price = reconstruct(va.current, pred, cfg.target)
         if not np.isfinite(price).all():
             raise FloatingPointError('Nonfinite reconstructed prices')
@@ -111,7 +113,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
         best_model = keras.models.load_model(source)
         assert_finite_checkpoint(best_model)
         price_mae(model)
-        values = best_model.evaluate(va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
+        values = device_call('offline evaluation', best_model.evaluate, va.X, val_target, batch_size=cfg.batch_size, verbose=0, return_dict=True)
         inherited = {'val_'+k: float(v) for k,v in values.items()}
         inherited['val_price_mae'] = price_mae(best_model)
         if state is not None:
@@ -175,7 +177,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
     cumulative = pd.read_csv(run.path/'training_history.csv')
     model = keras.models.load_model(run.path/'best.keras')
     model.save(run.path/'model.keras')
-    pred = model.predict(va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
+    pred = device_call('forecast inference', model.predict, va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
     price = reconstruct(va.current, pred, cfg.target)
     if not np.isfinite(price).all(): raise FloatingPointError('Nonfinite reconstructed prices')
     mae = float(np.mean(np.abs(price-va.future)))

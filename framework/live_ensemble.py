@@ -1,4 +1,5 @@
 """Independent ensemble live research; base checkpoints are read-only."""
+from framework.device import device_call, device_scope, on_device
 import json
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from framework.live import (make_features, reconstruct, append, snapshot, diagno
 from framework.registry import read, digest, SUITE_REPORT_DIR
 
 
+@on_device('model loading')
 def discover_experts(root):
     from framework.model import get_builder
     from tensorflow import keras
@@ -53,6 +55,7 @@ def fusion_inputs(prices,current):
     return np.asarray(prices,dtype=float)/np.asarray(current,dtype=float)[...,None]-1
 
 
+@on_device('fusion training')
 def fit_fusion(root,experts,horizon,run,loss=None):
     from tensorflow import keras
     from framework.offline_fusion import offline_rows
@@ -68,12 +71,13 @@ def fit_fusion(root,experts,horizon,run,loss=None):
     model=keras.Sequential([keras.layers.Input((x.shape[1],)),keras.layers.Dense(16,activation='elu'),keras.layers.Dense(1)])
     model.compile(optimizer='adam',loss=objective)
     model.fit((x-center)/scale,(y-yc)/ys,validation_data=((vx-center)/scale,(vy-yc)/ys),epochs=100,batch_size=32,shuffle=False,verbose=0,callbacks=[keras.callbacks.EarlyStopping(patience=10,restore_best_weights=True)])
-    pred=model.predict((vx-center)/scale,verbose=0).reshape(-1)*ys+yc
+    pred=device_call('forecast inference', model.predict, (vx-center)/scale,verbose=0).reshape(-1)*ys+yc
     run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
     model.save(run.path/'fusion.keras'); run.save('fusion_scaling.json',dict(center=center.tolist(),scale=scale.tolist(),target_center=yc,target_scale=ys))
-    return lambda prices,current: float(current*(1+float(model.predict(((fusion_inputs(prices,current)-center)/scale)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+    return lambda prices,current: float(current*(1+float(device_call('forecast inference', model.predict, ((fusion_inputs(prices,current)-center)/scale)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
 
 
+@on_device('model loading')
 def load_fusion(folder):
     from tensorflow import keras
     from framework.losses import register_losses
@@ -82,7 +86,7 @@ def load_fusion(folder):
     scale=read(folder/'fusion_scaling.json')
     center=np.asarray(scale['center']); width=np.asarray(scale['scale'])
     yc=scale['target_center']; ys=scale['target_scale']
-    return lambda prices,current: float(current*(1+float(model.predict(((fusion_inputs(prices,current)-center)/width)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
+    return lambda prices,current: float(current*(1+float(device_call('forecast inference', model.predict, ((fusion_inputs(prices,current)-center)/width)[None,:],verbose=0).reshape(-1)[0])*ys+yc))
 
 
 class EnsembleEngine:
@@ -100,7 +104,7 @@ class EnsembleEngine:
             x=(f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])
             if not np.isfinite(x).all(): raise ValueError('Invalid features: '+e.id)
             max_feature=max(max_feature,float(np.max(abs(x))))
-            raw=float(np.asarray(e.model.predict(x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
+            raw=float(np.asarray(device_call('forecast inference', e.model.predict, x.astype('float32')[None,:],verbose=0)).reshape(-1)[0])
             p=float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target))
             if not np.isfinite(p) or p<=0: raise ValueError('Invalid prediction: '+e.id)
             prices.append(p)

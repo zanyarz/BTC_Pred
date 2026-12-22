@@ -1,4 +1,5 @@
 """Closed-candle adaptive sessions; original artifacts are read-only."""
+from framework.device import device_call, device_scope, on_device
 import json,time,shutil
 import numpy as np
 import requests
@@ -146,10 +147,12 @@ def make_incremental_step(model, tf):
     # One persistent graph per mutable model, rather than a new iterator per sample.
     @tf.function(reduce_retracing=True)
     def step(x,y):
-        return model.train_step((x,y))
+        with device_scope('online training'):
+            return model.train_step((x,y))
     return step
 
 
+@on_device('online training')
 def train_generation(models, fusion, batches, fusion_rows, mode, batch_sizes, logger=None, steps=None):
     """Worker owns all mutable models and optimizer slots. Failure is fatal to this worker."""
     def train(model,x,y,size,label):
@@ -210,7 +213,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     fusion_loss='mse'
     fusion=None; fs=None; models=[]; train_fusion=None; saved_models=[]; saved_fusion=None
     def load(path,training):
-        with tf.device('/GPU:0' if training and tf.config.list_logical_devices('GPU') else '/CPU:0'):
+        with device_scope('online model loading'):
             m=keras.models.load_model(path,compile=training)
         if training:
             if m.optimizer is None: raise ValueError('Saved optimizer unavailable')
@@ -361,7 +364,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                         for e in experts:
                             f=make_features(frame.tail(300),e.cfg.feature_set)
                             x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
-                            raw=float(np.asarray(e.model(x[None,:],training=False)).reshape(-1)[0])
+                            raw=float(np.asarray(device_call('online inference', e.model, x[None,:],training=False)).reshape(-1)[0])
                             pp.append(float(reconstruct(cp,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
                         if np.isfinite(pp).all() and min(pp)>0:
                             state['native_pending'].append(dict(target_utc=state['last']+60*horizon,current=cp,prices=pp))
@@ -418,8 +421,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch')
                     x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
                     if not np.isfinite(x).all(): raise ValueError('Invalid features')
-                    raw=float(np.asarray(e.model(x[None,:],training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
-                p=prices[0] if method=='individual' else mean_price(prices,[e.cfg.horizon for e in experts],horizon,current) if method=='mean' else current*(1+float(np.asarray(fusion(fx(prices,current)[None,:],training=False)).reshape(-1)[0])*fs['target_scale']+fs['target_center'])
+                    raw=float(np.asarray(device_call('online inference', e.model, x[None,:],training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
+                p=prices[0] if method=='individual' else mean_price(prices,[e.cfg.horizon for e in experts],horizon,current) if method=='mean' else current*(1+float(np.asarray(device_call('online inference', fusion, fx(prices,current)[None,:],training=False)).reshape(-1)[0])*fs['target_scale']+fs['target_center'])
                 if not np.isfinite([p,*prices]).all() or min(p,*prices)<=0: raise ValueError('Invalid prediction')
                 correction=float(np.mean(state['history'])) if len(state['history'])>=args.calibration_minimum else 0.
                 row=dict(issue_utc=issue,target_utc=issue+60*horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,expert_prices=json.dumps(prices),generation=state['generation'])

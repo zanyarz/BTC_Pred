@@ -1,4 +1,5 @@
 """Independent Deep RL architecture registry and configuration."""
+from framework.device import device_call, device_scope, on_device
 from pathlib import Path
 import math
 import yaml
@@ -20,6 +21,7 @@ def load_rl_config(name='dqn01', overrides=None):
     if not cfg['batch_size']<=cfg['replay_warmup']<=cfg['replay_capacity']: raise ValueError('Invalid replay sizes')
     return cfg
 
+@on_device('Deep RL construction')
 def build_model(width,cfg):
     from tensorflow import keras
     model=keras.Sequential([keras.layers.Input((width,)),*[keras.layers.Dense(n,activation=cfg['activation']) for n in cfg['hidden_dims']],keras.layers.Dense(3)])

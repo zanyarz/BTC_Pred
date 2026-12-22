@@ -1,4 +1,5 @@
 """Double DQN with bounded replay; frozen target network."""
+from framework.device import device_call, device_scope, on_device
 from collections import deque
 import numpy as np
 from framework.deep_rl_models import build_model
@@ -18,6 +19,7 @@ def effective_replay_config(cfg, train_bars):
     return effective
 
 class DeepAgent:
+    @on_device('Deep RL construction')
     def __init__(self,width,cfg):
         import tensorflow as tf
         from tensorflow import keras
@@ -31,19 +33,22 @@ class DeepAgent:
             tf.TensorSpec((cfg['batch_size'],width),tf.float32),
             tf.TensorSpec((cfg['batch_size'],3),tf.float32)])
         def train_step(states,targets):
-            with tf.GradientTape() as tape:
-                predictions=self.model(states,training=True)
-                loss=self.model.compute_loss(x=states,y=targets,y_pred=predictions)
-            variables=self.model.trainable_variables
-            gradients=tape.gradient(loss,variables)
-            self.model.optimizer.apply_gradients(zip(gradients,variables))
-            return loss
+            with device_scope('Deep RL training'):
+                with tf.GradientTape() as tape:
+                    predictions=self.model(states,training=True)
+                    loss=self.model.compute_loss(x=states,y=targets,y_pred=predictions)
+                variables=self.model.trainable_variables
+                gradients=tape.gradient(loss,variables)
+                self.model.optimizer.apply_gradients(zip(gradients,variables))
+                return loss
         self._train_step=train_step
 
+    @on_device('Deep RL inference')
     def choose(self,s,training=True):
         c=self.cfg; eps=c['epsilon_end']+(c['epsilon_start']-c['epsilon_end'])*max(0,1-self.steps/c['epsilon_decay_steps'])
         if training and self.rng.random()<eps: return int(self.rng.integers(3))
         return int(np.argmax(np.asarray(self.model(s[None],training=False))[0]))
+    @on_device('Deep RL training')
     def observe(self,s,a,r,ns,done):
         self.replay.append((s,a,r,ns,done)); self.steps+=1; c=self.cfg
         if len(self.replay)<c['replay_warmup'] or self.steps%c['train_interval']: return None

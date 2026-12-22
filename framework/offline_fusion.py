@@ -1,4 +1,5 @@
 """Build stacking data from frozen experts' reserved historical test windows."""
+from framework.device import device_call, device_scope, on_device
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -32,7 +33,8 @@ def build_predict_fn(model, input_shape):
     @tf.function(input_signature=[tf.TensorSpec(
         shape=(None, *input_shape), dtype=tf.float32)])
     def predict_fn(x):
-        return model(x, training=False)
+        with device_scope('historical inference'):
+            return model(x, training=False)
 
     return predict_fn
 
@@ -44,7 +46,7 @@ def predict_batches(model, x, batch_size=256):
         raise ValueError('Need nonempty prediction inputs and positive batch size')
     predict_fn = build_predict_fn(model, x.shape[1:])
     return np.concatenate([
-        np.asarray(predict_fn(x[start:start+batch_size]))
+        np.asarray(device_call('historical inference', predict_fn, x[start:start+batch_size]))
         for start in range(0, len(x), batch_size)
     ], axis=0)
 

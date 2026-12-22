@@ -1,3 +1,4 @@
+from framework.device import device_call, device_scope, on_device
 import importlib
 from pathlib import Path
 
@@ -44,6 +45,7 @@ def get_builder(model_name):
     return builder
 
 
+@on_device('model construction')
 def create_model(n_features, cfg):
     model = get_builder(cfg.model)(n_features, cfg)
     model.compile(optimizer=make_optimizer(cfg), loss=get_loss(cfg.loss), metrics=['mae'])

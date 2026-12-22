@@ -1,4 +1,5 @@
 """Offline evaluation on an unchanged historical dataset."""
+from framework.device import device_call, device_scope, on_device
 import numpy as np
 import pandas as pd
 from framework.dataset import reconstruct
@@ -24,7 +25,7 @@ def metrics(current, actual, predicted, horizon=1, seed=42):
 
 
 def evaluate(model, part, cfg, scaling, run, split):
-    y=model.predict(part.X,batch_size=cfg.batch_size,verbose=0).reshape(-1).astype('float64')*scaling['scale'] + scaling['center']
+    y=device_call('forecast inference', model.predict, part.X,batch_size=cfg.batch_size,verbose=0).reshape(-1).astype('float64')*scaling['scale'] + scaling['center']
     pred=reconstruct(part.current,y,cfg.target)
     report=metrics(part.current,part.future,pred,cfg.horizon,cfg.seed)
     report['split']=split
