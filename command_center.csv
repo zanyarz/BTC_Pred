@@ -183,13 +183,13 @@ number,description,command
 182,"Online Deep RL Residual Unified Attention (dqn05); 90-minute learning smoke test, subject to replay warmup and drawdown",python main.py --online-deep-trading-policy --rl-config dqn05 --rl-trade-minutes 1 --live-limit 90 --exp-name smoke_online_dqn05
 183,"Offline Deep RL: interactive profile, input mode, interval and visualization",python main.py --offline-deep-trading-policy
 184,"Online Deep RL: interactive profile, input mode, interval and visualization",python main.py --online-deep-trading-policy
-185,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-resume EXPERIMENT_ID
-186,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-resume EXPERIMENT_ID --no-live-plot
-187,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-188,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-189,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-190,Recover online session automatically (any saved mode or scope),python main.py --online-resume EXPERIMENT_ID
-191,Recover adaptive RL or online trading session by ID,python main.py --rl-resume EXPERIMENT_ID
+185,Recover a previous individual or ensemble live session; replace EXPERIMENT_ID with the live run folder name.,python main.py --live-recover EXPERIMENT_ID
+186,Resume a previous live session without graphics; replace EXPERIMENT_ID with a live run ID.,python main.py --live-recover EXPERIMENT_ID --no-live-plot
+187,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+188,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+189,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+190,Recover online session automatically (any saved mode or scope),python main.py --live-online-recover EXPERIMENT_ID
+191,Recover adaptive RL or online trading session by ID,python main.py --live-rl-recover EXPERIMENT_ID
 192,Activate the existing Apple Silicon Python environment (substitute your environment name if different).,conda activate tf-arm-latest
 193,Help.,python main.py --help
 194,Regression tests.,python -m unittest discover -s test_utils -v

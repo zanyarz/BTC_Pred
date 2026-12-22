@@ -33,4 +33,4 @@ class ResolverTests(unittest.TestCase):
             args=shlex.split(build_command(action,dict(DEFAULTS,model_id='abcd1234')))
             self.assertIn('--model-id',args); self.assertNotIn('--horizon',args)
         args=shlex.split(build_command('Recover online session',dict(DEFAULTS,online_resume='12345678')))
-        self.assertIn('--online-resume',args); self.assertNotIn('--online-method',args)
+        self.assertIn('--live-online-recover',args); self.assertNotIn('--online-method',args)

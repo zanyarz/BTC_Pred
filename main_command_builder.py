@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V10.7 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V10.9 command builder. Generates commands only."""
 
 import csv
 
@@ -58,7 +58,7 @@ ACTIONS = {
 
     'Recover live session': '',
     'Recover online session': '',
-    'Recover RL': '--rl-resume',
+    'Recover RL': '--live-rl-recover',
 
     'Command center': '--manual',
     'Command center preset': '',
@@ -119,7 +119,9 @@ def build_command(action, v):
 
     a=['python','main.py']+ACTIONS[action].split()
 
-    def add(k, value): a.extend(['--'+k.replace('_','-'),str(value)])
+    def add(k, value):
+        recovery_flags = {'live_resume': '--live-recover', 'online_resume': '--live-online-recover', 'rl_resume': '--live-rl-recover'}
+        a.extend([recovery_flags.get(k, '--'+k.replace('_','-')),str(value)])
 
     if action=='Experiment sifting':
         if v['experiment_dir'].strip(): add('experiment_dir',v['experiment_dir'].strip())

@@ -130,7 +130,7 @@ if __name__ == '__main__':
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
-    p.add_argument('--rl-resume', help='Recover an adaptive RL or online trading session by experiment ID')
+    p.add_argument('--live-rl-recover', dest='rl_resume', help='Recover an adaptive RL or online trading session by experiment ID')
     p.add_argument('--offline-trading-policy', action='store_true')
     p.add_argument('--offline-deep-trading-policy', action='store_true')
     p.add_argument('--online-trading-policy', action='store_true', help='Online tabular Q-learning paper trading')
@@ -155,7 +155,7 @@ if __name__ == '__main__':
     for key,value in lr_defaults.items():
         p.add_argument('--'+key.replace('_','-'), default=value, type=type(value), **({'choices':lr_choices} if key=='online_lr_scheduler' else {}))
     p.add_argument('--online-interval', type=int)
-    p.add_argument('--online-resume')
+    p.add_argument('--live-online-recover', dest='online_resume')
     p.add_argument('--online-scope', choices=('experts','fusion','both'))
     p.add_argument('--online-days', type=int)
     p.add_argument('--config', default='main', help='YAML profile name in configs/')
@@ -210,7 +210,7 @@ if __name__ == '__main__':
     p.add_argument("--ensemble-models", nargs="+", help="Exact expert experiment IDs")
     p.add_argument("--no-live-plot", action="store_true")
     p.add_argument("--live-limit", type=int, default=0, help="Elapsed minutes for online trading; forecast count for live forecasting; 0 unlimited")
-    p.add_argument("--live-resume", help="Recover individual or ensemble live session by experiment ID")
+    p.add_argument("--live-recover", dest="live_resume", help="Recover individual or ensemble live session by experiment ID")
     p.add_argument('--suite', action='store_true')
     p.add_argument('--suite-resume', action='store_true')
     p.add_argument('--sift', action='store_true', help='Rank offline experiments and interactively retain the top 25, 50 or 75 percent')
@@ -266,7 +266,7 @@ if __name__ == '__main__':
             folder=resolve(args.experiment_dir,args.rl_resume)
             if (folder/'trading_recovery.json').exists():
                 from framework.trading_recovery import recover
-                if any(t.startswith('--') and t.split('=')[0] not in ('--rl-resume','--experiment-dir') for t in sys.argv[1:]): raise ValueError('Trading recovery uses saved settings')
+                if any(t.startswith('--') and t.split('=')[0] not in ('--live-rl-recover','--experiment-dir') for t in sys.argv[1:]): raise ValueError('Trading recovery uses saved settings')
                 recover(args.experiment_dir,folder,args,profile); sys.exit(0)
             elif (folder/'online_config.json').exists():
                 args.rl_settings=read(folder/'online_config.json')['rl_settings']; args.online_resume=folder.name
@@ -285,7 +285,7 @@ if __name__ == '__main__':
         if args.ensemble_models: args.ensemble_models=[resolve(args.experiment_dir,i,'model.keras').name for i in args.ensemble_models]
         if args.online_resume:
             saved_online=restore_online(args,explicit)
-            if saved_online.get('rl_settings') and not args.rl_settings: p.error('Use --rl-resume for adaptive sessions')
+            if saved_online.get('rl_settings') and not args.rl_settings: p.error('Use --live-rl-recover for adaptive sessions')
         if args.live_resume: args.live_resume=resolve(args.experiment_dir,args.live_resume,'live_state.json').name
     except (ValueError,OSError,KeyError) as exc: p.error(str(exc))
     from framework.experiment import Experiment
@@ -468,11 +468,11 @@ if __name__ == '__main__':
     if args.ensemble_method or args.ensemble_strategy or args.ensemble_models: p.error("Ensemble options require --live-ensemble")
     recovery=None
     if args.live_resume:
-        if not args.live: p.error("--live-resume requires --live")
+        if not args.live: p.error("--live-recover requires --live")
         from framework.registry import read
         if Path(args.live_resume).name != args.live_resume: p.error("Expected experiment ID")
         recovery=read(resolve(args.experiment_dir,args.live_resume)/"live_state.json")
-        if recovery.get("rl_settings") and not args.rl_settings: p.error("Use --rl-resume for adaptive sessions")
+        if recovery.get("rl_settings") and not args.rl_settings: p.error("Use --live-rl-recover for adaptive sessions")
         if args.model_id and args.model_id != recovery["identity"]["model_id"]: p.error("Recovery model mismatch")
         args.model_id=recovery["identity"]["model_id"]
         args.calibration_window=recovery["identity"]["window"]

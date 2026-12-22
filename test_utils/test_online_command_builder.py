@@ -11,7 +11,7 @@ class OnlineBuilderTests(unittest.TestCase):
                 self.assertNotIn('--data',a)
     def test_individual_recovery(self):
         a=shlex.split(build_command('Online individual',dict(DEFAULTS,online_resume='session1',model_id='expert1')))
-        self.assertIn('--online-resume',a); self.assertIn('session1',a); self.assertNotIn('expert1',a)
+        self.assertIn('--live-online-recover',a); self.assertIn('session1',a); self.assertNotIn('expert1',a)
         self.assertNotIn('--ensemble-method',a)
     def test_invalid(self):
         for v in (dict(online_interval='2'),dict(online_learning_rate='nan'),dict(ensemble_method='mean',online_scope='both')):
