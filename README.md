@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.8
+# BTC OHLCV Research Framework (with Unified Attention) - V11.9
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
@@ -14,7 +14,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, offline continual learning on updated snapshots, chronological validation/testing, persistence baselines and forecast calibration.
 - **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
-- **Automated experiment sifting** — global validation price MAE ranking against persistence, interactive top 25%, 50% or 75% retention and confirmed pruning of weaker offline runs.
+- **Automated experiment sifting** — five selectable validation ranking criteria, interactive top 25%, 50% or 75% retention and confirmed pruning exclusively within offline experiments.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
@@ -713,7 +713,7 @@ experiments/
   _suites/                       # Suite reports
 ```
 
-Categories are selected by execution mode, not the custom name. Directories are created on demand. IDs are allocated under a shared root lock across categories; nested evaluation IDs are local to their split. Existing flat runs remain readable; move complete offline runs into `offline/` manually, preserving original dataset snapshots and metadata. No automatic migration or deletion is performed. SIFT continues to protect unfinished suites and only ranks offline training runs. The experiment root contains a hidden allocation lock file.
+Categories are selected by execution mode, not the custom name. Directories are created on demand. IDs are allocated under a shared root lock across categories; nested evaluation IDs are local to their split. Existing flat runs remain readable; move complete offline runs into `offline/` manually, preserving original dataset snapshots and metadata. No automatic migration or deletion is performed. SIFT operates exclusively within `experiments/offline/`, independently of suite status and all other experiment categories. The experiment root contains a hidden allocation lock file.
 
 Each online trading experiment keeps its settings, logs, results, plots and checkpoint pointer at its root. Agent state and pending decisions are stored only in committed snapshots; Deep RL model, target and replay files are not duplicated at the root. At most two committed generations are retained after a successful checkpoint. Offline policy exports remain unchanged. Existing experiment directories and legacy exports are not migrated or deleted automatically. Trading recovery reuses the original experiment directory. All seven live forecasting modes also reuse their selected experiment directory on recovery.
 
@@ -853,13 +853,27 @@ Suite fine-tuning requires a matching original plan and completed models for all
 
 
 
-### Automated experiment sifting (MAE analysis)
+### Automated experiment sifting
 
 Run `python main.py --sift` or independently run `python test_utils/test_mae_analysis.py`. The Command Builder operation **Experiment sifting** and Command Center expose the same workflow. An optional existing `--experiment-dir` selects another experiment root for the CLI. No model is trained or loaded.
 
-The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
+The utility scans exclusively within the `offline/` subdirectory of the selected experiment root and offers five interactive validation ranking criteria:
+
+1. **Price MAE (USD)** — lower is better; unscaled price prediction error.
+2. **Directional accuracy** — higher is better; overall accuracy of price movement direction.
+3. **Balanced directional accuracy** — higher is better; equally weighted accuracy across market directions.
+4. **Return Pearson correlation** — higher is better; correlation between predicted and actual returns.
+5. **Gain against persistence (%)** — higher is better; relative price MAE improvement over persistence.
+
+The leaderboard reports validation metrics, persistence comparison, architecture, depth, epoch budget and best epoch. Select 25%, 50% or 75% retention. Experiments missing the selected ranking metric are protected and excluded from the retention calculation. Review the keep/delete preview and type `DELETE` to permanently prune.
+
+Incompatible validation cohorts, invalid or missing required artifacts, and running offline experiments block pruning. Suite metadata, suite status and all other experiment categories are completely ignored. Previously recorded suite reports may reference offline models that have subsequently been deleted.
+
+Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+**V11.9** — Interactive offline experiment sifting with five selectable validation ranking criteria: price MAE, directional accuracy, balanced directional accuracy, return Pearson correlation and gain against persistence. Sifting operates exclusively within the offline experiment directory, independently of suite status. Existing experiment-level safeguards and explicit deletion confirmation are preserved. No new CLI arguments or dependencies.
 
 **V11.8** — Documentation-only refresh: seven conceptual figures covering framework architecture, adaptive forecasting, research lifecycle, reinforcement learning, Deep RL profiles, cross-domain reuse and validation priorities. No code, CLI or configuration changes.
 
