@@ -150,33 +150,9 @@ Offline and online refer to historical-data and live-data workflows, respectivel
 
 The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline and online workflows described in Section 5. Validation remains in progress.
 
-### Figure 1 — Complete framework architecture
+### Complete framework architecture
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
-
-### Figure 2 — Adaptive forecasting intelligence
-
-
-
-### Figure 3 — Research and experimentation lifecycle
-
-
-
-### Figure 4 — Reinforcement learning architecture
-
-
-
-### Figure 5 — Deep RL architecture family
-
-
-
-### Figure 6 — Cross-domain framework reusability
-
-
-
-### Figure 7 — Stabilization and validation roadmap
-
-
 
 ## Reinforcement learning quick start
 
