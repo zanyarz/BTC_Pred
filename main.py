@@ -500,6 +500,60 @@ if __name__ == '__main__':
     if args.plot and not args.evaluate: p.error("--plot requires --evaluate")
     if args.calibrate and args.evaluate != "validation": p.error("Calibration requires --evaluate validation")
     if not 2 <= args.calibration_minimum <= args.calibration_window: p.error("Invalid calibration window/minimum")
+    if args.resume and not args.model_id and not args.suite and sys.stdin.isatty():
+        from framework.registry import read, discover
+        from dataclasses import fields
+
+        offline = Path(args.experiment_dir) / 'offline'
+        candidates = []
+
+        if offline.is_dir():
+            for folder in sorted(offline.iterdir()):
+                if not folder.is_dir() or folder.is_symlink():
+                    continue
+                if folder.name.startswith(('.', '_')):
+                    continue
+
+                try:
+                    saved = read(folder / 'config.json')
+                    values = {
+                        f.name: saved[f.name]
+                        for f in fields(Config)
+                        if f.name in saved and f.name != 'data_path'
+                    }
+                    candidate_cfg = replace(profile, **values)
+
+                    if folder in discover(
+                        args.experiment_dir,
+                        candidate_cfg,
+                        resume=True
+                    ):
+                        candidates.append(folder)
+
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+
+        if not candidates:
+            p.error('No resumable offline models found')
+
+        print('Available resumable offline models:')
+        for i, folder in enumerate(candidates, 1):
+            print(f'{i}. {folder.name}')
+
+        try:
+            while True:
+                choice = input('Model number [1]: ').strip() or '1'
+
+                if choice.isdigit() and 1 <= int(choice) <= len(candidates):
+                    args.model_id = candidates[int(choice) - 1].name
+                    print(f'Selected model: {args.model_id}')
+                    break
+
+                print('Invalid model number. Please try again.')
+
+        except (EOFError, KeyboardInterrupt):
+            sys.exit(130)
+
     explicit_data = args.data is not None
     fine_tune = False
     if args.resume or args.suite_resume:

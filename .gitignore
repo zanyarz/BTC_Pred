@@ -20,3 +20,7 @@ environments/pip-dependencies.txt
 /experiment2/
 /experiments2/
 *.zip
+
+/offline_backups/
+
+/offline_backup/
