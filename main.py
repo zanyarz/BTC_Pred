@@ -683,8 +683,11 @@ if __name__ == '__main__':
             p.error('Fine-tuning requires a parent model')
         cfg.validate_fresh_training()
         if not args.suite_child_receipt:
-            cfg = replace(cfg, data_path=refresh_snapshot(args.data if explicit_data else latest_dataset(Config().data_path)))
-    print(f"Dataset: {cfg.data_path}")
+            if args.buffer_minutes < 0:
+                p.error('Buffer must be nonnegative')
+            cfg = replace(cfg, data_path=args.data if explicit_data else latest_dataset(Config().data_path))
+    if not fine_tune or args.suite_child_receipt:
+        print(f"Dataset: {cfg.data_path}")
     if args.load:
         from framework.model import get_builder
         get_builder(cfg.model)
@@ -753,6 +756,9 @@ if __name__ == '__main__':
     with Experiment(cfg, args.prepare, args.experiment_dir,category='offline', train=args.train, exp_name=args.exp_name, parent_id=parent.name if parent is not None and args.train else None) as run:
         if args.suite_child_receipt:
             write_suite_receipt(args.suite_child_receipt, str(run.path.resolve()))
+        if fine_tune and not args.suite_child_receipt:
+            cfg = run.refresh_training_dataset(args.buffer_minutes)
+            print(f"Dataset: {cfg.data_path}")
         fingerprint = run.fingerprint()
         if parent is not None:
             if not fine_tune and read(parent/'data_source.json')['sha256'] != read(run.path/'data_source.json')['sha256']:

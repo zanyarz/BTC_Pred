@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 import hashlib
@@ -109,6 +109,21 @@ class Experiment:
         self.save('environment.json', {'python':sys.version,'platform':platform.platform(),'numpy':np.__version__,'pandas':pd.__version__})
         self.logger.info('Experiment %s', self.path)
         return self
+    def refresh_training_dataset(self, buffer_minutes, *, updater=None):
+        """Refresh inside the training revision; retain both dataset fingerprints."""
+        if updater is None:
+            from framework.data_updater import update_dataset
+            updater = update_dataset
+        # Keep source provenance even if the update fails partway through.
+        self.fingerprint()
+        self.save('dataset_update_source.json', json.loads((self.path / 'data_source.json').read_text()))
+        updated = updater(self.cfg.data_path, self, buffer_minutes).resolve()
+        self.cfg = replace(self.cfg, data_path=updated)
+        metadata = json.loads((self.path / 'config.json').read_text())
+        metadata['data_path'] = str(updated)
+        self.save('config.json', metadata)
+        return self.cfg
+
     def fingerprint(self):
         path = self.cfg.data_path.resolve()
         before = path.stat()

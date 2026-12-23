@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.4
+# BTC OHLCV Research Framework (with Unified Attention) - V11.5
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -877,6 +877,8 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+**V11.5** — Individual offline fine-tuning refreshes data inside the model revision experiment. Update metadata and source provenance stay with the revision; no auxiliary offline update experiment is created. Suite-wide refresh behavior is unchanged.
 
 **V11.4** — Interactive offline model selection when `--resume` is invoked without `--model-id`. Explicit model-ID selection remains supported.
 
