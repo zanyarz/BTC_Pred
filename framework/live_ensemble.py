@@ -91,6 +91,80 @@ def load_fusion(folder):
     return lambda prices,current: float(current*(1+float(np.asarray(device_call('forecast inference', model, model_inputs(model, ((fusion_inputs(prices,current)-center)/width)[None,:]), training=False)).reshape(-1)[0])*ys+yc))
 
 
+@on_device('live fusion initialization')
+def initialize_live_fusion(experts, horizon, run, loss=None):
+    from tensorflow import keras
+    from framework.losses import get_loss, choose_fusion_loss
+    loss = choose_fusion_loss() if loss is None else loss
+    n = len(experts)
+    keras.utils.set_random_seed(42)
+    inputs = keras.Input(shape=(n,))
+    hidden = keras.layers.Dense(16, activation='elu')(inputs)
+    correction = keras.layers.Dense(1, kernel_initializer='zeros',
+                                    bias_initializer='zeros')(hidden)
+    horizons = np.asarray([e.cfg.horizon for e in experts], dtype='float32')
+    if np.all(horizons == horizon):
+        baseline = keras.layers.Dense(1, use_bias=False, trainable=False,
+            kernel_initializer=keras.initializers.Constant(1.0/n))(inputs)
+    else:
+        # Exactly the existing mean_price mixed-horizon convention.
+        log_returns = keras.ops.log1p(inputs)
+        weights = (horizon / horizons / n).reshape(n, 1)
+        baseline = keras.ops.expm1(keras.layers.Dense(1, use_bias=False,
+            trainable=False, kernel_initializer=keras.initializers.Constant(weights))(log_returns))
+    model = keras.Model(inputs, keras.layers.Add()([baseline, correction]))
+    model.compile(optimizer='adam', loss=get_loss(loss))
+    model.optimizer.build(model.trainable_variables)
+    scale = dict(center=[0.0]*n, scale=[1.0]*n, target_center=0.0, target_scale=1.0)
+    run.save('fusion_objective.json', {'loss': loss})
+    run.save('fusion_scaling.json', scale)
+    model.save(run.path/'fusion.keras')
+    run.logger.info('Live fusion initialized at mean; learning from matured live forecasts only')
+    return model, scale
+
+
+class LiveTrainableFusion:
+    def __init__(self, model, scale):
+        self.model = model
+        self.center = np.asarray(scale['center'])
+        self.width = np.asarray(scale['scale'])
+        self.yc = scale['target_center']
+        self.ys = scale['target_scale']
+        self.dirty = False
+
+    def inputs(self, prices, current):
+        return ((fusion_inputs(prices,current)-self.center)/self.width).astype('float32')[None,:]
+
+    def __call__(self, prices, current):
+        x = model_inputs(self.model, self.inputs(prices,current))
+        raw = float(np.asarray(device_call('forecast inference', self.model, x, training=False)).reshape(-1)[0])
+        return float(current*(1+raw*self.ys+self.yc))
+
+    def learn(self, row, actual):
+        x = model_inputs(self.model, self.inputs(json.loads(row['expert_prices']), row['current']))
+        y = np.asarray([[(actual/row['current']-1-self.yc)/self.ys]], dtype='float32')
+        device_call('live fusion training', self.model.train_on_batch, x, y)
+        self.dirty = True
+
+    def checkpoint(self, folder):
+        if self.dirty:
+            tmp = folder/'fusion.next.keras'
+            self.model.save(tmp)
+            tmp.replace(folder/'fusion.keras')
+            self.dirty = False
+
+
+@on_device('live fusion loading')
+def recover_live_fusion(folder):
+    from tensorflow import keras
+    from framework.losses import register_losses
+    register_losses()
+    model = keras.models.load_model(folder/'fusion.keras', compile=True)
+    if model.optimizer is None:
+        raise ValueError('Saved fusion optimizer unavailable')
+    return LiveTrainableFusion(model, read(folder/'fusion_scaling.json'))
+
+
 class EnsembleEngine:
     def __init__(self,experts,horizon,method,window,minimum,fusion=None):
         self.experts=experts; self.horizon=horizon; self.method=method; self.fusion=fusion
@@ -204,7 +278,13 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
     identity=dict(experts=[e.identity for e in experts],horizon=cfg.horizon,method=method,strategy=strategy)
     if recovery is not None and recovery["identity"] != identity: raise ValueError("Ensemble identity mismatch")
     if recovery is None: run.save("ensemble_models.json",identity)
-    fusion=(load_fusion(run.path) if recovery is not None else fit_fusion(root,experts,cfg.horizon,run)) if method=="learned" else None
+    fusion = None
+    if method == 'learned':
+        if recovery is not None:
+            fusion = recover_live_fusion(run.path)
+        else:
+            model, scale = initialize_live_fusion(experts, cfg.horizon, run)
+            fusion = LiveTrainableFusion(model, scale)
     engine=EnsembleEngine(experts,cfg.horizon,method,window,minimum,fusion)
     scored=deque(maxlen=300); observations=deque(maxlen=300); count=total=expired=0; sums=np.zeros(4)
     if recovery is not None:
@@ -224,6 +304,7 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
     fig = axes = None
     run.save('live_config.json',dict(source='Bitstamp BTC/USD developing OHLCV',live_mode='ensemble_rolling_v1',chart_source=provider,chart_price_path=provider_path,poll=poll,horizon_seconds=60*cfg.horizon,calibration="rolling_dollar_bias",calibration_window=window,calibration_minimum=minimum,training_mismatch=True,plot=plot,analytics=analytics))
     def checkpoint():
+        if fusion is not None: fusion.checkpoint(run.path)
         state=snapshot(engine,scored,count,total,sums,identity)
         state.update(native_pending=engine.native_pending,native_stats=engine.native_stats,live_mode='ensemble_rolling_v1',observations=list(observations),expired=expired,chart_provider=provider)
         run.save('live_state.json',state)
@@ -272,6 +353,9 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
                     scored.append(r); total+=1
                     sums+=np.abs(np.array([r[k] for k in ('predicted','bias_corrected','affine_corrected','persistence')])-price)
                     append(run.path/'live_scores.csv',r)
+                    if fusion is not None:
+                        fusion.learn(r, price)
+                        run.logger.info('Live fusion updated | matured target %s | optimizer iteration %d', target, int(fusion.model.optimizer.iterations.numpy()))
                 engine.mature_experts(issue,price,poll,run)
                 row=engine.predict(frame,issue=issue)
                 if row:

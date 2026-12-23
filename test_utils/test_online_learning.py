@@ -65,3 +65,89 @@ class DisplayProviderTests(unittest.TestCase):
         with patch('framework.online_learning.fetch_chart_price', return_value=456.) as fetch:
             self.assertEqual(display_price(session, ('Other', 'https://example.com', 'price'), 123.), 456.)
             fetch.assert_called_once_with(session, 'https://example.com', 'price')
+
+
+class HeterogeneousSnapshotTests(unittest.TestCase):
+
+    def setUp(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from unittest.mock import Mock
+        from framework.registry import digest
+
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.logger = Mock()
+        self.digest = digest
+
+    def snapshot(self, name, rows):
+        path = self.root / name
+        t = np.arange(rows) * 60
+        c = 100 + np.arange(rows)
+
+        pd.DataFrame(dict(
+            Timestamp=t,
+            Open=c,
+            High=c,
+            Low=c,
+            Close=c,
+            Volume=1
+        )).to_csv(path, index=False)
+
+        return dict(path=str(path), sha256=self.digest(path))
+
+    def test_different_snapshots_accepted(self):
+        from framework.online_learning import select_online_snapshot
+
+        older = self.snapshot("older.csv", 10)
+        newer = self.snapshot("newer.csv", 20)
+
+        self.assertNotEqual(older["sha256"], newer["sha256"])
+
+        frame = select_online_snapshot(
+            [older, newer], [1, 1], self.logger
+        )
+
+        self.assertEqual(int(frame.Timestamp.iloc[-1]), 19 * 60)
+
+    def test_selection_independent_of_expert_order(self):
+        from framework.online_learning import select_online_snapshot
+
+        older = self.snapshot("older.csv", 10)
+        newer = self.snapshot("newer.csv", 20)
+
+        a = select_online_snapshot(
+            [older, newer], [1, 1], self.logger
+        )
+        b = select_online_snapshot(
+            [newer, older], [1, 1], self.logger
+        )
+
+        pd.testing.assert_frame_equal(a, b)
+
+    def test_corrupted_snapshot_rejected(self):
+        from framework.online_learning import select_online_snapshot
+
+        older = self.snapshot("older.csv", 10)
+        newer = self.snapshot("newer.csv", 20)
+
+        older["sha256"] = "invalid_hash"
+
+        with self.assertRaisesRegex(
+            ValueError, "Original snapshot hash mismatch"
+        ):
+            select_online_snapshot(
+                [older, newer], [1, 1], self.logger
+            )
+
+    def test_identical_snapshots_still_supported(self):
+        from framework.online_learning import select_online_snapshot
+
+        snapshot = self.snapshot("shared.csv", 20)
+
+        frame = select_online_snapshot(
+            [snapshot, snapshot], [1, 1], self.logger
+        )
+
+        self.assertEqual(int(frame.Timestamp.iloc[-1]), 19 * 60)

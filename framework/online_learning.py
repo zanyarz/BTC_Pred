@@ -192,6 +192,101 @@ def display_price(session, provider, current):
     return fetch_chart_price(session, url, path)
 
 
+
+def select_online_snapshot(sources, days, logger):
+    snapshots = []
+    verified = set()
+
+    for s in sources:
+        snapshot = Path(s['path'])
+        key = (snapshot.resolve(), s['sha256'])
+
+        if key in verified:
+            continue
+
+        if digest(snapshot) != s['sha256']:
+            raise ValueError(
+                f'Original snapshot hash mismatch: {snapshot}'
+            )
+
+        candidate = load_data(snapshot, max(days))[COLUMNS]
+        snapshots.append((candidate, snapshot))
+        verified.add(key)
+
+    frame, selected_snapshot = max(
+        snapshots,
+        key=lambda item: (
+            int(item[0].Timestamp.iloc[-1]),
+            len(item[0]),
+            str(item[1])
+        )
+    )
+
+    logger.info(
+        'Online startup snapshot: %s | verified snapshots: %d',
+        selected_snapshot, len(snapshots)
+    )
+    return frame
+
+
+@on_device('online fusion initialization')
+def initialize_online_fusion(experts, horizon, run, loss):
+    from tensorflow import keras
+    from framework.losses import get_loss
+
+    n = len(experts)
+    if n == 0:
+        raise ValueError('Online fusion requires experts')
+
+    keras.utils.set_random_seed(42)
+
+    # Initial prediction: horizon-adjusted mean expert return.
+    # The neural correction starts at zero.
+    inputs = keras.Input(shape=(n,))
+    hidden = keras.layers.Dense(16, activation='elu')(inputs)
+    correction = keras.layers.Dense(
+        1,
+        kernel_initializer='zeros',
+        bias_initializer='zeros'
+    )(hidden)
+
+    import numpy as np
+
+    weights = np.asarray([
+        horizon / e.cfg.horizon / n for e in experts
+    ], dtype='float32').reshape(n, 1)
+
+    baseline = keras.layers.Dense(
+        1,
+        use_bias=False,
+        trainable=False,
+        kernel_initializer=keras.initializers.Constant(weights)
+    )(inputs)
+
+    output = keras.layers.Add()([baseline, correction])
+    model = keras.Model(inputs, output)
+
+    model.compile(optimizer='adam', loss=get_loss(loss))
+
+    run.save('fusion_objective.json', {'loss': loss})
+    run.save('fusion_scaling.json', {
+        'center': [0.0] * n,
+        'scale': [1.0] * n,
+        'target_center': 0.0,
+        'target_scale': 1.0
+    })
+
+    model.save(run.path / 'fusion.keras')
+
+    run.logger.info(
+        'Fresh online fusion initialized | experts: %d | loss: %s',
+        n, loss
+    )
+    run.logger.info(
+        'Fusion learning uses matured live predictions only'
+    )
+
+
 def run_online(experts,horizon,run,args,method='individual',strategy=None):
     import copy, requests, tensorflow as tf
     from types import SimpleNamespace
@@ -200,7 +295,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     register_losses()
     from framework.async_training import TrainingWorker
     from framework.live import fetch_developing, append
-    from framework.live_ensemble import mean_price,fit_fusion,info_box
+    from framework.live_ensemble import mean_price,info_box
     from framework.experiment_resolver import resolve
     root=args.experiment_dir; mode=args.online_method; interval=args.online_interval or (1 if mode=='incremental' else 5)
     scope=choose_scope(method,getattr(args,'online_scope',None))
@@ -231,13 +326,10 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         frame=load_data(folder/'dataset.csv',None)[COLUMNS]; fs=state['fs']
     else:
         sources=[read(resolve(root,e.id)/'data_source.json') for e in experts]
-        if len({s['sha256'] for s in sources})!=1: raise ValueError('Online experts must share snapshot content')
-        for s in sources:
-            if digest(Path(s['path']))!=s['sha256']: raise ValueError('Original snapshot hash mismatch')
-        frame=load_data(Path(sources[0]['path']),max(days))[COLUMNS]
+        frame = select_online_snapshot(sources, days, run.logger)
         if method=='learned':
             fusion_loss=choose_fusion_loss()
-            fit_fusion(root,experts,horizon,run,loss=fusion_loss)
+            initialize_online_fusion(experts,horizon,run,fusion_loss)
             fs=read(run.path/'fusion_scaling.json')
         last=int(frame.Timestamp.iloc[-1])+60
         state=dict(settings=settings,expert_pending=[],total=0,sums=[0.,0.,0.],last=last,trained=[last]*len(experts),epoch=last,pending=[],native_pending=[],history=[],fusion_rows=[],fusion_trained=0,issued=0,generation=0,fs=fs)
