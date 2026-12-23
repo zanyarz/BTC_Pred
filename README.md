@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.7
+# BTC OHLCV Research Framework (with Unified Attention) - V11.8
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -150,25 +150,33 @@ Offline and online refer to historical-data and live-data workflows, respectivel
 
 The following conceptual figures illustrate the learning lifecycle, adaptation mechanisms, research infrastructure and potential extensions. They are not literal execution graphs or evidence of forecasting superiority. RL forecasting uses bounded corrections and expert selection, rather than continuous RL ensemble weighting; classical and Deep RL trading simulations are separate offline and online workflows described in Section 5. Validation remains in progress.
 
-### Figure 1 — Modular adaptive deep-learning framework
+### Figure 1 — Complete framework architecture
 
-![Modular adaptive deep-learning framework](figures/Modular%20Adaptive%20BTC%20Forecasting%20Framework-1.png)
+![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
-### Figure 2 — Multi-level adaptation and forecasting
+### Figure 2 — Adaptive forecasting intelligence
 
-![Multi-level adaptation and forecasting](figures/Neon%20BTC%20Forecasting%20Framework-2.png)
 
-### Figure 3 — Modular time-series learning lifecycle
 
-![Modular time-series learning lifecycle](figures/Neon%20Time-Series%20Learning%20Framework%20Diagram-3.png)
+### Figure 3 — Research and experimentation lifecycle
 
-### Figure 4 — Potential reuse across time-series domains
 
-![Potential reuse across time-series domains](figures/Adaptive%20Learning%20Framework%20Infographic-4.png)
 
-### Figure 5 — Stabilization and validation roadmap
+### Figure 4 — Reinforcement learning architecture
 
-![Stabilization and validation roadmap](figures/Adaptive%20Forecasting%20Framework%20Roadmap-5.png)
+
+
+### Figure 5 — Deep RL architecture family
+
+
+
+### Figure 6 — Cross-domain framework reusability
+
+
+
+### Figure 7 — Stabilization and validation roadmap
+
+
 
 ## Reinforcement learning quick start
 
@@ -878,6 +886,8 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+**V11.8** — Documentation-only refresh: seven conceptual figures covering framework architecture, adaptive forecasting, research lifecycle, reinforcement learning, Deep RL profiles, cross-domain reuse and validation priorities. No code, CLI or configuration changes.
 
 **V11.7** — Interactive suite selection, exact suite IDs, saved configuration restoration and synchronized recovery interfaces. Fresh live learned fusion learns from matured live forecasts rather than historical held-out predictions.
 
