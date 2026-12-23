@@ -25,9 +25,9 @@ def fetch(start, end):
             time.sleep(2**attempt)
 
 
-def update_dataset(source, run, buffer_minutes=10, fetcher=fetch, now=None):
+def update_dataset(source, run, buffer_minutes=10, fetcher=fetch, now=None, *, source_fingerprint=None, source_sha256=None):
     source = Path(source).resolve()
-    fingerprint = run.fingerprint()
+    fingerprint = run.fingerprint() if source_fingerprint is None else source_fingerprint
     df = load_data(source, None)
     last = int(df.Timestamp.iloc[-1]); del df
     cutoff = (int(time.time() if now is None else now)//60-buffer_minutes-1)*60
@@ -59,7 +59,7 @@ def update_dataset(source, run, buffer_minutes=10, fetcher=fetch, now=None):
             for block in iter(lambda:inp.read(1024*1024),b''):
                 digest.update(block); out.write(block); tail=block[-1:]
             if tail!=b'\n': out.write(b'\n')
-        if digest.hexdigest()!=__import__('json').loads((run.path/'data_source.json').read_text())['sha256'] or fingerprint!=(source.stat().st_size,source.stat().st_mtime_ns):
+        if digest.hexdigest()!=(source_sha256 if source_sha256 is not None else __import__('json').loads((run.path/'data_source.json').read_text())['sha256']) or fingerprint!=(source.stat().st_size,source.stat().st_mtime_ns):
             raise RuntimeError('Source changed during update')
         with open(tmp,'a',newline='') as out:
             new.to_csv(out,index=False,header=False); out.flush(); os.fsync(out.fileno())

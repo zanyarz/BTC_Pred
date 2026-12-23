@@ -62,9 +62,9 @@ class SuiteResumeTests(unittest.TestCase):
 
     def test_builder(self):
         from main_command_builder import DEFAULTS, build_command
-        command=build_command('Resume multi-config suite',dict(DEFAULTS,suite_configs='run05 run06',suite_epochs='50',exp_name='50Ep'))
-        self.assertIn('--suite-resume',command)
-        self.assertIn('--epochs 50',command)
+        for action in ('Resume experiment suite', 'Resume multi-config suite'):
+            self.assertEqual(build_command(action, dict(DEFAULTS)), 'python main.py --suite-resume')
+            self.assertEqual(build_command(action, dict(DEFAULTS, exp_name='suite_50Ep_002')), 'python main.py --suite-resume --exp-name suite_50Ep_002')
 
     def test_native_crash_receipt(self):
         from framework.suite import invoke_child

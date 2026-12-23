@@ -1,5 +1,5 @@
 
-"""Standalone BTC OHLCV V11.2 command builder. Generates commands only."""
+"""Standalone BTC OHLCV V11.7 command builder. Generates commands only."""
 
 import csv
 
@@ -122,6 +122,11 @@ def build_command(action, v):
     def add(k, value):
         recovery_flags = {'live_resume': '--live-recover', 'online_resume': '--live-online-recover', 'rl_resume': '--live-rl-recover'}
         a.extend([recovery_flags.get(k, '--'+k.replace('_','-')),str(value)])
+
+    if action in {'Resume experiment suite','Resume multi-config suite'}:
+        for k in ('exp_name','experiment_dir'):
+            if v[k].strip(): add(k,v[k].strip())
+        return shlex.join(a)
 
     if action=='Experiment sifting':
         if v['experiment_dir'].strip(): add('experiment_dir',v['experiment_dir'].strip())
@@ -613,7 +618,9 @@ class Builder:
 
             f('exp_name','Experiment name (optional; sequential ID)'); f('experiment_dir','Experiment directory (optional)')
 
-        elif a in {'Multi-config suite','Resume multi-config suite'}:
+        elif a in {'Resume experiment suite','Resume multi-config suite'}:
+            f('exp_name','Suite ID (blank = select)'); f('experiment_dir','Experiment directory (optional)')
+        elif a=='Multi-config suite':
             f('suite_configs','YAML profiles (space-separated)'); f('suite_epochs','Total epoch budget (blank = inherit)')
             f('suite_features','Suite features (blank = inherit)'); f('suite_normalizations','Suite norms (blank = inherit)'); f('suite_seeds','Suite seeds (blank = inherit)'); f('suite_losses','Suite losses (blank = inherit)'); f('suite_calibrate','Include calibration')
             f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
@@ -686,10 +693,12 @@ class Builder:
 
             self.command=build_command(a,v); msg='Ready to copy. Run from BTC_Pred in your activated environment.'
 
-            if a in {'Multi-config suite','Resume multi-config suite'}: msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
-            if a in {'Experiment suite','Resume experiment suite'}: msg=f"{math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; prefixed report files in reserved _suites directory; evaluations nested under models. "+msg
+            if a=='Multi-config suite': msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
+            if a=='Experiment suite': msg=f"{math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; prefixed report files in reserved _suites directory; evaluations nested under models. "+msg
 
             if a in EVAL | LIVE | {'Resume training','Load model'}: msg+=' Explicit model IDs restore saved settings; resume uses the epoch field as additional epochs and accepts intact checkpoints from failed or interrupted runs.'
+
+            if a in {'Resume experiment suite','Resume multi-config suite'}: msg+=' Saved suite settings are restored; choose continuation or fine-tuning in the terminal.'
 
             if a=='Recover live session': msg+=' Calibration settings are restored from the checkpoint.'
 

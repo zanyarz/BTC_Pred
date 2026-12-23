@@ -29,8 +29,12 @@ class SuiteReport:
         self.resume = resume
         stem = 'suite_' + (experiment_slug(name) or 'run')
         if resume:
-            matches = [p for p in self.path.glob(stem + '_*_suite_plan.json')
-                       if re.fullmatch(re.escape(stem) + r'_\d+_suite_plan.json', p.name)]
+            exact = self.path / (str(name) + '_suite_plan.json')
+            if name and re.fullmatch(r'suite_[A-Za-z0-9_-]+_\d+', name) and exact.is_file():
+                matches = [exact]
+            else:
+                matches = [p for p in self.path.glob(stem + '_*_suite_plan.json')
+                           if re.fullmatch(re.escape(stem) + r'_\d+_suite_plan.json', p.name)]
             if len(matches) != 1:
                 raise ValueError('Suite resume requires exactly one matching suite name; found %d' % len(matches))
             self.id = matches[0].name.removesuffix('_suite_plan.json')
@@ -47,6 +51,20 @@ class SuiteReport:
         tmp = path.with_suffix(path.suffix + '.tmp')
         tmp.write_text(json.dumps(data, indent=2, default=str, allow_nan=False) + '\n', encoding='utf-8')
         tmp.replace(path)
+
+    def refresh_dataset(self, source, buffer_minutes):
+        from framework.data_updater import update_dataset
+        source = Path(source).resolve()
+        before = source.stat()
+        sha = digest(source)
+        after = source.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise RuntimeError('Dataset changed during hashing')
+        self.save('data_source.json', {'path': str(source), 'bytes': after.st_size,
+                  'mtime_ns': after.st_mtime_ns, 'sha256': sha})
+        return update_dataset(source, self, buffer_minutes,
+                              source_fingerprint=(after.st_size, after.st_mtime_ns),
+                              source_sha256=sha).resolve()
 
     def __enter__(self):
         self.lock = self.file('lock').open('a')
@@ -67,6 +85,58 @@ class SuiteReport:
             close_logger(self.logger)
             self.lock.close()
         return False
+
+
+def select_suite(root):
+    folder = Path(root) / SUITE_REPORT_DIR
+    ids = sorted(p.name.removesuffix('_suite_plan.json')
+                 for p in folder.glob('suite_*_suite_plan.json')
+                 if re.fullmatch(r'suite_[A-Za-z0-9_-]+_\d+_suite_plan.json', p.name))
+    if not ids:
+        raise ValueError('No saved suite plans found')
+    if not sys.stdin.isatty():
+        raise ValueError('Specify --exp-name with the exact suite ID')
+    print('Available suites:')
+    for i, identifier in enumerate(ids, 1):
+        print(f'{i}. {identifier}')
+    while True:
+        choice = input('Please select a suite [1]: ').strip() or '1'
+        if choice.isdecimal() and 1 <= int(choice) <= len(ids):
+            return ids[int(choice)-1]
+        print('Invalid selection; please try again.')
+
+
+def restore_suite_profiles(args, plan):
+    from copy import copy
+    from config import Config, parser_defaults
+    multi = plan['dimensions'][0] == 'config'
+    profiles = []
+    for name, values in plan['profiles'].items():
+        cfg = Config(**dict(values, data_path=Path(plan['dataset'])))
+        child = copy(args)
+        for key, value in parser_defaults(cfg).items():
+            setattr(child, key, value)
+        child.config = name
+        child.data = cfg.data_path
+        cases = [row[1:] for row in plan['cases'] if row[0] == name] if multi else plan['cases']
+        for i, key in enumerate(('suite_features', 'suite_normalizations', 'suite_seeds', 'suite_losses')):
+            setattr(child, key, list(dict.fromkeys(row[i] for row in cases)))
+        profiles.append((child, cfg))
+    if not profiles or (not multi and len(profiles) != 1):
+        raise ValueError('Invalid saved suite profiles')
+    calibration_keys = ['calibrate']
+    if plan['calibrate']:
+        calibration_keys.extend(('calibration_window', 'calibration_minimum'))
+    for key in calibration_keys:
+        setattr(args, 'suite_calibrate' if key == 'calibrate' else key, plan[key])
+        for child, _ in profiles:
+            setattr(child, 'suite_calibrate' if key == 'calibrate' else key, plan[key])
+    if not multi:
+        child, cfg = profiles[0]
+        for key, value in vars(child).items():
+            setattr(args, key, value)
+        return cfg, None
+    return profiles[0][1], profiles
 
 
 def grid(features, normalizations, seeds, losses=None):
@@ -197,13 +267,13 @@ def run_suite(args, cfg, run, profiles=None, fine_tune=False, refresh=None, pare
                 for parent in parents:
                     if Path(parent).name != parent or read(resolve(root,parent) / 'status.json')['status'] != 'completed' or read(resolve(root,parent) / 'data_source.json')['sha256'] != sha:
                         raise ValueError('Invalid original suite model')
-                updated = refresh()
-                new_cfg = replace(cfg, data_path=updated)
-                new_profiles = [(a, replace(c, data_path=updated)) for a,c in profiles] if multi else None
                 name = run.id.removeprefix('suite_')[:40] + '_ft_' + uuid4().hex[:12]
                 print(f'Fine-tuning suite name: {name}; use this --exp-name for recovery (answer N).')
                 with SuiteReport(root, name) as child_report:
                     child_report.save('fine_tune_info.json', {'parent_suite':run.id, 'parents':parents})
+                    updated = refresh(child_report)
+                    new_cfg = replace(cfg, data_path=updated)
+                    new_profiles = [(a, replace(c, data_path=updated)) for a,c in profiles] if multi else None
                     return run_suite(args, new_cfg, child_report, profiles=new_profiles, parents=parents)
         finally:
             close_logger(run.logger)

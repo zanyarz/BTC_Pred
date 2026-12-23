@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.5
+# BTC OHLCV Research Framework (with Unified Attention) - V11.7
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
@@ -36,14 +36,14 @@ After cloning the repository, install and activate the appropriate environment (
 | 02 | Individual model training | `python main.py --config run01 --from-scratch` | — |
 | 02 | Automated experiment suites | `python main.py --suite --suite-configs run01 run02` | — |
 | 02 | Continue individual training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
-| 02 | Continue experiment suites | `python main.py --suite-resume --suite-configs run01 run02` | — |
+| 02 | Continue experiment suites | `python main.py --suite-resume` | — |
 | 02 | Continual learning on updated data | Use `--resume` or `--suite-resume` and confirm the fine-tuning prompt | — |
 | 03 | Evaluate, calibrate and visualize | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` | — |
 | 03 | Rank and sift offline experiments | `python main.py --sift` | — |
 | 04 | Individual forecasting | `python main.py --live` | `python main.py --live-online` |
 | 04 | RL-assisted individual forecasting | — | `python main.py --live-adaptive` |
 | 04 | RL-controlled individual adaptation | — | `python main.py --live-online-adaptive` |
-| 05 | Ensemble forecasting | `python main.py --live-ensemble` | `python main.py --live-ensemble-online` |
+| 05 | Ensemble forecasting | `python main.py --live-ensemble --ensemble-method mean` | `python main.py --live-ensemble --ensemble-method learned`; `python main.py --live-ensemble-online` |
 | 05 | RL-assisted ensemble adaptation | — | `python main.py --live-ensemble-adaptive` |
 | 06 | Classical RL trading | `python main.py --offline-trading-policy` | `python main.py --online-trading-policy` |
 | 07 | Deep RL trading | `python main.py --offline-deep-trading-policy` | `python main.py --online-deep-trading-policy` |
@@ -507,7 +507,7 @@ Interactive selection covers method, strategy, target horizon and eligible exper
 | Method | Behavior |
 |---|---|
 | Mean | Same-horizon arithmetic price averaging; mixed horizons use implied per-minute log returns projected to the target horizon |
-| Learned | Dedicated fusion model trained on historical held-out expert predictions |
+| Learned | Fresh fusion network initialized at the mean; learns from matured live predictions while experts remain frozen |
 
 | Strategy | Expert selection |
 |---|---|
@@ -515,7 +515,7 @@ Interactive selection covers method, strategy, target horizon and eligible exper
 | Temporal | Same architecture signature at different native horizons |
 | Hybrid | Multiple architecture signatures and native horizons |
 
-Architecture signatures include structure, depth, dimensions, activations and input width. Different losses alone do not make two experts architecturally distinct. Learned fusion uses historical predictions on the intersection of original reserved test partitions, with chronological train/validation splitting and target-time purge. It requires sufficient common data (at least 100 training and 30 validation rows). Use fresh forward data for independent ensemble assessment. Mixed-horizon return projection is a modeling assumption.
+Architecture signatures include structure, depth, dimensions, activations and input width. Different losses alone do not make two experts architecturally distinct. Fresh live learned fusion does not require common held-out partitions or historical fusion pretraining. Its initial correction is zero; recovery restores saved fusion weights. Mixed-horizon return projection is a modeling assumption.
 
 ### 4.3. Individual online learning
 
@@ -548,7 +548,7 @@ python main.py --config run01 --live-ensemble-online --ensemble-method learned -
 python main.py --config run01 --live-ensemble-online --ensemble-method learned --online-method incremental --online-scope both
 ```
 
-Replace `incremental` with `epoch` for epoch-based adaptation. Mean ensembles and individual models support expert adaptation only. Experts may use different saved losses, subject to selection compatibility; fresh learned fusion defaults to MSE but supports interactive selection of any of the nine registered forecasting losses. Recovery retains the saved objective. Fusion adapts on recorded predictions once their targets mature, not recomputed predictions. Initial fusion sample counts may be zero.
+Replace `incremental` with `epoch` for epoch-based adaptation. Mean ensembles and individual models support expert adaptation only. Experts may use different saved losses, subject to selection compatibility; fresh learned fusion defaults to MSE but supports interactive selection of any of the nine registered forecasting losses. Recovery retains the saved objective. Fusion adapts on recorded predictions once their targets mature, not recomputed predictions. Initial fusion sample counts may be zero. Online startup verifies each expert snapshot and selects the newest verified history (ties use row count and path). Experts retain their own preprocessing. Fresh online learned fusion uses a zero-initialized correction over horizon-weighted expert returns, with no historical fusion pretraining.
 
 ### 4.5. Online controls and asynchronous publication
 
@@ -818,7 +818,7 @@ Additional operation flags:
 | `--evaluate`, `--model-id` | Validation/test and exact saved model selection |
 | `--calibrate`, `--plot` | Validation calibration and offline evaluation dashboard |
 | `--calibration-window`, `--calibration-minimum` | Defaults 60 and 12; minimum between 2 and window |
-| `--suite`, `--suite-configs`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid |
+| `--suite`, `--suite-resume`, `--suite-configs`, `--suite-features`, `--suite-normalizations`, `--suite-seeds`, `--suite-losses`, `--suite-calibrate` | Validation experiment grid and saved suite recovery |
 | `--live`, `--live-ensemble`, `--live-recover` | Static inference and individual/ensemble recovery |
 | `--ensemble-method`, `--ensemble-strategy`, `--ensemble-models` | Ensemble configuration |
 | `--online-lr-scheduler`, `--online-lr-cycle`, `--online-lr-window`, `--online-lr-patience`, `--online-lr-factor`, `--online-lr-threshold`, `--online-min-lr-ratio`, `--online-max-lr-ratio` | Online LR scheduling controls |
@@ -841,14 +841,13 @@ Use `python main.py --help` for the authoritative parser options. The RL command
 
 ### Resume an offline suite
 
-Repeat the original suite command with `--suite-resume` instead of `--suite`:
+Select a saved suite interactively:
 
 ```bash
-python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
+python main.py --suite-resume
 ```
 
-The name must identify exactly one suite. The original resolved plan and pinned dataset
-must match. The original epoch budget is retained; individual continuation receives
+The numbered menu lists saved suite plans in `experiments/_suites/`. Alternatively, supply an exact suite ID with `--exp-name suite_50Ep_002` (or a unique original name). Noninteractive recovery requires an explicit name. With only the recovery flag, optional name and experiment directory, the saved profiles, grid, epoch budget and calibration settings are restored automatically. Explicit configuration arguments instead use the original strict plan-matching workflow. Both Command Builder recovery operations generate the simplified command, with an optional suite ID. The original resolved plan and pinned dataset must match. The original epoch budget is retained; individual continuation receives
 only the remaining epochs. Completed cases are skipped; pending cases start fresh.
 The suite stores durable child receipts and case state alongside its original reports.
 Native child crashes are marked interrupted when observed by the parent.
@@ -858,15 +857,17 @@ Individual resume retains its existing checkpoint and optimizer semantics.
 
 ### Offline continual learning (V9.5)
 
-Both `--resume` and `--suite-resume` ask once in an interactive terminal:
+Both `--resume` and `--suite-resume` ask once in an interactive terminal, after selection (individual resume says training session instead of suite):
 
 ```text
-Fine-tune model(s) on latest available data? (y/N):
+Train on latest available data (fine-tune)?
+To resume an interrupted suite, choose No.
+(y/N):
 ```
 
 Enter or N (also the noninteractive default) retains strict original dataset fingerprint verification and existing recovery behavior. Y updates the latest available historical dataset using the existing updater, prepares the configured historical window, and starts a new training phase from the parent latest checkpoint (legacy best if necessary). Feature and target scalers are preserved, while optimizer, LR schedule, callback counters, best checkpoint and epoch history restart. The requested epoch budget must exceed warmup. Parent artifacts remain unchanged; the new child records both dataset hashes. An unchanged snapshot is allowed with a warning. Explicit `--data` selects the update source for individual fine-tuning.
 
-Suite fine-tuning requires a matching original plan and completed models for all cases. It updates data once, pins one new snapshot, and creates a separate suite report with a printed unique name and parent lineage. Each model fine-tunes for its configured suite epoch budget. To recover an interrupted fine-tuning suite, repeat the original suite command using the printed new `--exp-name` and answer N; completed cases are skipped and unfinished children continue on the new pinned snapshot. No additional CLI options are required. Updated windows may overlap prior training or validation; these are adaptation metrics, not independent prospective evidence. The updater retains its existing buffer and provider behavior.
+Suite fine-tuning requires a matching original plan and completed models for all cases. It updates data once, pins one new snapshot, and creates a separate suite report with a printed unique name and parent lineage. Each model fine-tunes for its configured suite epoch budget. To recover an interrupted fine-tuning suite, select its new suite ID with `--suite-resume` and answer N; completed cases are skipped and unfinished children continue on the new pinned snapshot. No additional CLI options are required. Updated windows may overlap prior training or validation; these are adaptation metrics, not independent prospective evidence. The updater retains its existing buffer and provider behavior.
 
 
 
@@ -877,6 +878,10 @@ Run `python main.py --sift` or independently run `python test_utils/test_mae_ana
 The utility ranks offline runs by validation price MAE in USD (not scaled training loss), compares each with persistence, and reports architecture, depth and epoch budget. Select 25%, 50% or 75% to retain `total_offline_runs * percentage // 100` directories. Failed runs count toward the total but rank below valid results. Review the keep/delete preview and type `DELETE` to permanently prune. Non-offline directories and suite reports are preserved. Incompatible validation cohorts, missing artifacts, running experiments and unfinished resumable suites block pruning. Completed suite reports may reference deleted models and are historical only after pruning. Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+**V11.7** — Interactive suite selection, exact suite IDs, saved configuration restoration and synchronized recovery interfaces. Fresh live learned fusion learns from matured live forecasts rather than historical held-out predictions.
+
+**V11.6** — Online ensembles accept different verified expert training snapshots and select the newest verified startup history.
 
 **V11.5** — Individual offline fine-tuning refreshes data inside the model revision experiment. Update metadata and source provenance stay with the revision; no auxiliary offline update experiment is created. Suite-wide refresh behavior is unchanged.
 

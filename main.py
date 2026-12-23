@@ -126,7 +126,7 @@ def write_suite_receipt(path, value):
 
 if __name__ == '__main__':
     append_command_history()
-    p = argparse.ArgumentParser(description='V10.0 BTC OHLCV research framework')
+    p = argparse.ArgumentParser(description='V11.7 BTC OHLCV research framework')
     p.add_argument('--live-adaptive', action='store_true')
     p.add_argument('--live-online-adaptive', action='store_true')
     p.add_argument('--live-ensemble-adaptive', action='store_true')
@@ -169,7 +169,7 @@ if __name__ == '__main__':
     p.add_argument('--model', default=Config().model, help='Architecture name registered in framework/model.py')
     p.add_argument('--activation', choices=ACTIVATIONS, default=Config().activation, help='Dense activation (swish = SiLU)')
     p.add_argument('--activation-res', choices=ACTIVATIONS, default=Config().activation_res, help='Residual branch activation')
-    p.add_argument('--exp-name', help='Optional experiment name; sequential ID assigned automatically')
+    p.add_argument('--exp-name', help='Experiment name; for suite recovery, exact suite ID or unique original name')
     p.add_argument('--suite-child-receipt', type=Path, help=argparse.SUPPRESS)
     p.add_argument('--experiment-dir', type=Path, default=Path(__file__).resolve().parent / 'experiments')
     p.add_argument('--train', action='store_true')
@@ -212,7 +212,7 @@ if __name__ == '__main__':
     p.add_argument("--live-limit", type=int, default=0, help="Elapsed minutes for online trading; forecast count for live forecasting; 0 unlimited")
     p.add_argument("--live-recover", dest="live_resume", nargs="?", const="", help="Recover individual or ensemble live session; omit ID to select")
     p.add_argument('--suite', action='store_true')
-    p.add_argument('--suite-resume', action='store_true')
+    p.add_argument('--suite-resume', action='store_true', help='Select a saved suite and restore its plan; choose continuation or fine-tuning interactively')
     p.add_argument('--sift', action='store_true', help='Rank offline experiments and interactively retain the top 25, 50 or 75 percent')
     p.add_argument('--suite-configs', nargs='+', help='Compare YAML profiles in one validation suite')
     p.add_argument('--suite-features', nargs='+', choices=['basic','relative','extended','relative_price','extended_price'])
@@ -554,6 +554,19 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             sys.exit(130)
 
+    if args.suite_resume:
+        from framework.suite import SuiteReport, select_suite
+        from framework.registry import read
+        try:
+            if args.exp_name is None:
+                args.exp_name = select_suite(args.experiment_dir)
+            report = SuiteReport(args.experiment_dir, args.exp_name, resume=True)
+            saved_suite_plan = read(report.file('suite_plan.json'))
+        except (ValueError, OSError, KeyError) as exc:
+            p.error(str(exc))
+        except (EOFError, KeyboardInterrupt):
+            sys.exit(130)
+    restore_saved_suite = args.suite_resume and not (explicit - {'suite_resume', 'exp_name', 'experiment_dir'})
     explicit_data = args.data is not None
     fine_tune = False
     if args.resume or args.suite_resume:
@@ -567,20 +580,22 @@ if __name__ == '__main__':
                     p.error('Invalid suite fine-tuning request')
                 fine_tune = True
         elif sys.stdin.isatty():
-            fine_tune = input('Fine-tune model(s) on latest available data? (y/N): ').strip().lower() == 'y'
+            session = 'suite' if args.suite_resume else 'training session'
+            fine_tune = input(
+                'Train on latest available data (fine-tune)?\n'
+                f'To resume an interrupted {session}, choose No.\n'
+                '(y/N): '
+            ).strip().lower() == 'y'
 
-    def refresh_snapshot(source):
-        from framework.experiment import Experiment
+    def refresh_snapshot(source, report):
         from framework.data_updater import update_dataset
         if args.buffer_minutes < 0:
             p.error('Buffer must be nonnegative')
-        with Experiment(replace(profile, data_path=source), False, args.experiment_dir,category='offline', exp_name='fine_tune_update') as update:
-            return update_dataset(source, update, args.buffer_minutes).resolve()
+        return report.refresh_dataset(source, args.buffer_minutes)
     if args.suite_resume:
         from framework.suite import SuiteReport
         from framework.registry import read
-        report = SuiteReport(args.experiment_dir, args.exp_name, resume=True)
-        pinned = Path(read(report.file('suite_plan.json'))['dataset'])
+        pinned = Path(saved_suite_plan['dataset'])
         if explicit_data and args.data.resolve() != pinned:
             p.error('Suite dataset differs from original')
         args.data = pinned
@@ -605,7 +620,7 @@ if __name__ == '__main__':
         return Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
     cfg = effective_config(args, profile)
     if args.suite:
-        if not args.suite_configs:
+        if not args.suite_configs and not restore_saved_suite:
             try: cfg.validate_fresh_training()
             except ValueError as exc: p.error(str(exc))
         if any((args.train,args.load,args.resume,args.from_scratch,args.prepare,args.evaluate,args.live,args.update_data,args.model_id,args.plot,args.calibrate)): p.error('--suite is a separate operation')
@@ -614,7 +629,10 @@ if __name__ == '__main__':
         if not args.suite_resume:
             report = SuiteReport(args.experiment_dir, args.exp_name)
         profiles = None
-        if args.suite_configs:
+        if restore_saved_suite:
+            from framework.suite import restore_suite_profiles
+            cfg, profiles = restore_suite_profiles(args, saved_suite_plan)
+        elif args.suite_configs:
             profiles = []
             canonical_source = args.data if args.suite_resume else latest_dataset(Config().data_path)
             try:
@@ -630,7 +648,7 @@ if __name__ == '__main__':
                 p.error(str(exc))
         if fine_tune:
             run_suite(args, cfg, report, profiles=profiles, fine_tune=True,
-                      refresh=lambda: refresh_snapshot(latest_dataset(Config().data_path)))
+                      refresh=lambda report: refresh_snapshot(latest_dataset(Config().data_path), report))
         else:
             with report as run:
                 run_suite(args,cfg,run,profiles=profiles)

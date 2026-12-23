@@ -79,7 +79,7 @@ number,description,command
 78,Monitor actual USD price MAE,python main.py --config run01 --from-scratch --checkpoint-monitor val_price_mae --early-stopping-monitor val_price_mae
 79,Plateau scheduling with USD MAE,python main.py --config run01 --from-scratch --lr-scheduler plateau --lr-monitor val_price_mae
 80,Compare three YAML profiles using MAE in one validation suite,python main.py --suite --suite-configs run02 run03 run04 --suite-losses mae --exp-name depth_mae
-81,Resume original offline suite (same settings and total epoch budget).,python main.py --suite-resume --suite-configs run05 run06 run07 run08 run09 run10 run11 run12 run13 run14 run15 run16 --suite-losses mae --epochs 50 --exp-name 50Ep
+81,Select saved suite and restore settings; choose continuation or fine-tuning.,python main.py --suite-resume
 82,Validation.,python main.py --days 30 --evaluate validation
 83,Evaluate the held-out test partition only after model selection is complete.,python main.py --days 30 --evaluate test
 84,Evaluate a specific compatible saved model; replace EXPERIMENT_ID with its model folder name.,python main.py --evaluate validation --model-id EXPERIMENT_ID
