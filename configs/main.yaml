@@ -101,7 +101,7 @@ online_days: null
 online_lr_scheduler: reinforcement
 online_lr_cycle: 60
 online_min_lr_ratio: 0.1
-online_lr_max_ratio: 2.0
+online_max_lr_ratio: 2.0
 online_lr_window: 60
 online_lr_patience: 3
 online_lr_factor: 0.5
