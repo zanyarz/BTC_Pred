@@ -1,8 +1,114 @@
-# BTC OHLCV Research Framework (with Unified Attention) — V12.3
+# BTC OHLCV Research Framework (with Unified Attention) — V12.4
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
+
+## Comparison with Existing Research Frameworks
+
+The BTC OHLCV Research Framework integrates supervised deep learning,
+real-time forecasting, continual neural adaptation, ensemble intelligence,
+reinforcement learning and adaptive optimization within a unified
+experimental environment.
+
+The following preliminary comparison considers selected documented
+capabilities of established research frameworks, rather than every
+capability that could be implemented through custom extensions.
+
+| Research capability | **BTC OHLCV** | Qlib | Darts | Merlion | River | Avalanche | Ray |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| Offline deep learning | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| Automated experiment suites | ✓ | ✓ | ◐ | ◐ | ◐ | ✓ | ✓ |
+| Time-series forecasting | ✓ | ✓ | ✓ | ✓ | ✓ | — | ◐ |
+| Live market forecasting | ✓ | ◐ | — | ◐ | — | — | — |
+| Incremental neural training | ✓ | ◐ | ◐ | ◐ | ◐ | ✓ | ◐ |
+| Architectural ensembles | ✓ | ✓ | ✓ | ✓ | ◐ | ◐ | ◐ |
+| Temporal ensembles | ✓ | ◐ | ◐ | ◐ | ◐ | — | — |
+| Hybrid architectural/temporal ensembles | ✓ | ◐ | ◐ | ◐ | ◐ | — | — |
+| Mean ensemble fusion | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
+| Learned ensemble fusion | ✓ | ◐ | ✓ | ◐ | ◐ | — | — |
+| Independent online expert/fusion adaptation | ✓ | — | — | — | ◐ | — | — |
+| RL-assisted forecast refinement | ✓ | — | — | — | — | — | — |
+| RL-controlled neural adaptation | ✓ | — | — | — | — | — | ◐ |
+| RL-based ensemble expert selection | ✓ | — | — | — | — | — | — |
+| Classical RL trading simulation | ✓ | ◐ | — | — | — | — | ◐ |
+| Deep RL trading simulation | ✓ | ✓ | — | — | — | — | ◐ |
+| Universal RL-based learning-rate scheduling | ✓ | — | — | — | — | — | ◐ |
+| RL LR scheduling across supervised and Deep RL workflows | ✓ | — | — | — | — | — | — |
+| Independent RL LR controllers per neural optimizer | ✓ | — | — | — | — | — | — |
+| Generation-aware delayed forecast credit assignment | ✓ | — | — | — | — | — | — |
+| Asynchronous neural model generation publication | ✓ | ◐ | — | — | — | — | ◐ |
+| Recoverable neural optimizer and RL controller states | ✓ | ◐ | ◐ | — | — | ◐ | ◐ |
+| Unified Attention forecasting architectures | ✓ | — | — | — | — | — | — |
+| Unified Attention-based Double DQN | ✓ | — | — | — | — | — | — |
+| General-purpose dataset support | — | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Distributed training infrastructure | — | ◐ | ◐ | — | — | ◐ | ✓ |
+
+**Legend:** ✓ Documented or implemented capability ·
+◐ Related, partial or more general capability ·
+— Not established within the scope of this preliminary comparison.
+
+### Comparative research positioning
+
+The distinguishing emphasis of the BTC OHLCV Research Framework is
+the integration of multiple levels of learning and adaptation:
+
+- **Foundational learning** — configurable individual and ensemble
+  neural architectures.
+- **Prediction adaptation** — reinforcement-learning-assisted
+  forecast refinement.
+- **Learning adaptation** — incremental and rolling-window neural
+  training with adaptive learning-rate control.
+- **Collective adaptation** — independently adaptable ensemble
+  experts, learned fusion and RL-based expert selection.
+- **Decision-making intelligence** — offline and online classical
+  and Deep RL trading simulation.
+- **Cross-cutting adaptive optimization** — a Universal Reinforcement
+  Learning-Rate Scheduler spanning applicable supervised, online,
+  ensemble and Deep RL neural optimizers.
+
+These capabilities are supported by shared experiment management,
+generation-aware delayed feedback, asynchronous model publication,
+checkpointing and recovery infrastructure.
+
+### Reference frameworks
+
+- [Microsoft Qlib](https://github.com/microsoft/qlib) — quantitative
+  investment research, forecasting and reinforcement learning.
+- [Darts](https://github.com/unit8co/darts) — general-purpose
+  time-series forecasting and ensemble learning.
+- [Salesforce Merlion](https://github.com/salesforce/Merlion) —
+  time-series intelligence and streaming evaluation.
+- [River](https://github.com/online-ml/river) — incremental machine
+  learning and streaming-data adaptation.
+- [Avalanche](https://github.com/ContinualAI/avalanche) —
+  continual deep learning research and evaluation.
+- [Ray Tune and RLlib](https://docs.ray.io/en/latest/) —
+  distributed experimentation, hyperparameter optimization
+  and reinforcement learning.
+
+### Related scientific research
+
+Relevant prior research includes:
+
+- [Reinforcement Learning for Learning Rate Control (2017)](https://arxiv.org/abs/1705.11159).
+- [Learning an Adaptive Learning Rate Schedule (2019)](https://arxiv.org/abs/1909.09712).
+- [OneNet: Enhancing Time Series Forecasting Models under Concept Drift by Online Ensembling (2023)](https://github.com/yfzhang114/OneNet).
+
+Reinforcement learning-based learning-rate scheduling, online learning
+and adaptive ensemble mechanisms have established scientific precedents.
+The framework's research emphasis is its specific implementations,
+cross-workflow applicability and integrated learning lifecycle.
+
+**Comparison limitations:** This is a preliminary, documentation-based
+comparison, not an exhaustive literature review or controlled benchmark.
+An unestablished capability does not imply that a competing framework
+cannot support it. The selected frameworks have different objectives
+and scopes, and some provide substantially broader dataset support,
+distributed infrastructure or established scientific benchmarks.
+Implementation coverage does not establish algorithmic novelty,
+forecasting superiority, trading profitability or computational
+superiority. These require independent experimental validation.
 
 ## Novel Framework Features
 
@@ -913,6 +1019,8 @@ Incompatible validation cohorts, invalid or missing required artifacts, and runn
 Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+- **V12.4** — Added a comparative research framework capability matrix, reference frameworks, related scientific research and comparative research positioning. Documentation-only release; no runtime or configuration changes.
 
 - **V12.3** — Consolidated configuration into one canonical general-purpose YAML and five independent Deep RL profiles, execution-ordered settings, independent unit-test fixtures and synchronized documentation. All 175 unit tests and 17 operational smoke-test categories passed on Apple M4.
 - **V12.2** — Universal Reinforcement Learning-Rate Scheduler, unified configuration and optimizer checkpoint consistency; 175 unit tests passed on Apple M4.
