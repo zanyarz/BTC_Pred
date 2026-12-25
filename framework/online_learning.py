@@ -9,7 +9,7 @@ from pathlib import Path
 from framework.live import candles,make_features,reconstruct,forecast_chart,draw,ask_analytics,ask_price_api,load_price_apis,fetch_chart_price
 from framework.registry import read,digest
 from framework.data_loader import load_data,COLUMNS
-from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance
+from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance, reinforcement_advance
 
 
 def objective_metadata(experts, method, scope, fusion_loss="mse"):
@@ -33,8 +33,8 @@ def samples(frame,e):
 CANDLE_GRACE_SECONDS = 5
 POLL_SECONDS = 5
 
-def completed_cutoff(now):
-    return (int(now-CANDLE_GRACE_SECONDS)//60-1)*60
+def completed_cutoff(now, grace=CANDLE_GRACE_SECONDS):
+    return (int(now-grace)//60-1)*60
 
 def numeric_metrics(value):
     if isinstance(value,dict): return {k:numeric_metrics(v) for k,v in value.items()}
@@ -133,7 +133,8 @@ def choose_scope(method, scope=None, interactive=False):
     if scope is None and method=='learned' and interactive:
         scope={'1':'experts','2':'fusion','3':'both'}.get(input('Adaptation: 1 Experts, 2 Fusion, 3 Both [3]: ').strip() or '3')
         if scope is None: raise ValueError('Invalid adaptation scope')
-    scope=scope or ('both' if method=='learned' else 'experts')
+    if scope is None and method=='learned': raise ValueError('Missing required configuration: online_scope (YAML or --online-scope)')
+    scope=scope or 'experts'
     if scope not in ('experts','fusion','both') or (method!='learned' and scope!='experts'): raise ValueError('Invalid adaptation scope')
     return scope
 
@@ -268,6 +269,7 @@ def initialize_online_fusion(experts, horizon, run, loss):
     model = keras.Model(inputs, output)
 
     model.compile(optimizer='adam', loss=get_loss(loss))
+    model.optimizer.build(model.trainable_variables)
 
     run.save('fusion_objective.json', {'loss': loss})
     run.save('fusion_scaling.json', {
@@ -305,8 +307,13 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     settings=dict(experts=[e.identity for e in experts],horizon=horizon,method=method,strategy=strategy,online_method=mode,lr=args.online_learning_rate,interval=interval,window=args.calibration_window,minimum=args.calibration_minimum,scope=scope,days=days,version=2)
     policy=options(args); validate(policy)
     settings.update(policy)
+    reinforcement=policy['online_lr_scheduler']=='reinforcement'
+    if reinforcement:
+        cfg=run.cfg
+        settings['rl_lr_settings']=dict(factors=cfg.rl_lr_factors,seed=cfg.seed,alpha=cfg.rl_lr_alpha,epsilon=cfg.rl_lr_epsilon)
     rl_settings=getattr(args,"rl_settings",None)
     if rl_settings: settings["rl_settings"]=rl_settings
+    poll=run.cfg.live_poll_seconds; grace=run.cfg.candle_grace_seconds
     fusion_loss='mse'
     fusion=None; fs=None; models=[]; train_fusion=None; saved_models=[]; saved_fusion=None
     def load(path,training):
@@ -318,8 +325,10 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         return m
     if args.online_resume:
         old=resolve(root,args.online_resume); folder=old/'online_snapshots'/read(old/'online_latest.json')['generation']; state=read(folder/'state.json')
+        if reinforcement: settings['rl_lr_settings']=state['settings']['rl_lr_settings']
         if {**LR_DEFAULTS, **state['settings']}!=settings: raise ValueError('Recovery settings mismatch')
         state['settings']=settings
+        poll=state.get('live_poll_seconds',5); grace=state.get('candle_grace_seconds',5)
         if method=='learned':
             fusion_loss=(state.get('objectives', {}).get('fusion') or {}).get('loss', 'mse')
             if fusion_loss not in list_losses(): raise ValueError('Unknown saved fusion loss')
@@ -329,7 +338,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         sources=[read(resolve(root,e.id)/'data_source.json') for e in experts]
         frame = select_online_snapshot(sources, days, run.logger)
         if method=='learned':
-            fusion_loss=choose_fusion_loss()
+            fusion_loss=run.cfg.fusion_loss
             initialize_online_fusion(experts,horizon,run,fusion_loss)
             fs=read(run.path/'fusion_scaling.json')
         last=int(frame.Timestamp.iloc[-1])+60
@@ -342,15 +351,15 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         fusion=load(path,False); saved_fusion=load(path,scope in ('fusion','both')); train_fusion=saved_fusion if scope in ('fusion','both') else None
     if not args.online_resume:
         run.logger.info('Preparing fresh online dataset; offline snapshot remains unchanged')
-        cutoff=completed_cutoff(time.time())
+        cutoff=completed_cutoff(time.time(),grace)
         frame,last=prepare_startup(frame,experts,days,cutoff,attempts=4,logger=run.logger)
         state.update(last=last,trained=[last]*len(experts),epoch=last)
         run.logger.info('Online startup prepared | rows %d | training cursor %d',len(frame),last)
     forecast_rl=control_rl=None
     if rl_settings:
         from framework.rl_agent import ForecastPolicy,Agent,bucket
-        forecast_rl=ForecastPolicy(count=len(experts) if method!='individual' else 0,**rl_settings,state=state.get('forecast_rl'))
-        control_rl=Agent(3,seed=rl_settings['seed'],alpha=rl_settings['alpha'],epsilon=rl_settings['epsilon'],state=state.get('control_rl'))
+        forecast_rl=ForecastPolicy(count=len(experts) if method!='individual' else 0,**{k:v for k,v in rl_settings.items() if k!='control_gamma'},state=state.get('forecast_rl'))
+        control_rl=Agent(3,seed=rl_settings['seed'],alpha=rl_settings['alpha'],epsilon=rl_settings['epsilon'],gamma=rl_settings.get('control_gamma',.95),state=state.get('control_rl'))
         state.setdefault('control_transition',None)
         state.setdefault('control_errors',[])
     objectives=objective_metadata(experts,method,scope,fusion_loss)
@@ -359,13 +368,24 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     state['objectives']=objectives
     run.save('online_objectives.json',objectives)
     run.logger.info('Online objectives | %s',json.dumps(objectives))
-    analytics = ask_analytics(not args.no_live_plot)
-    provider = ask_price_api(load_price_apis(), not args.no_live_plot, state.get("chart_provider"))
+    from framework.live import configured_display
+    analytics,provider=configured_display(run.cfg,not args.no_live_plot,state.get('chart_provider'),state.get('analytics_dashboard'))
+    state.update(live_poll_seconds=poll,candle_grace_seconds=grace,analytics_dashboard=analytics)
     state["chart_provider"] = provider[0]
     run.logger.info("Actual chart price provider: %s (display only)", provider[0])
     adaptive=[*models,train_fusion]
     state.setdefault('lr_states',[initial(args.online_learning_rate) if m is not None else None for m in adaptive])
     state.setdefault('lr_scores',[[0,0.,0.] for m in adaptive])
+    if reinforcement: state.setdefault('rl_generation_scores',[{} for m in adaptive])
+    def score_lr(i,r,actual):
+        observe(state['lr_scores'][i],r['predicted'],actual,r['current'])
+        if reinforcement:
+            start=state['lr_states'][i].get('rl_start_generation',0) if state['lr_states'][i] is not None else 0
+            if state['lr_states'][i] is not None and r['generation']>=start:
+                buckets=state['rl_generation_scores'][i]
+                observe(buckets.setdefault(str(r['generation']),[0,0.,0.]),r['predicted'],actual,r['current'])
+                for key in list(buckets):
+                    if int(key)<start: del buckets[key]
     for m,ls in zip(adaptive,state['lr_states']):
         if m is not None: m.optimizer.learning_rate.assign(ls['lr'])
     expert_indices={e.id:i for i,e in enumerate(experts)}
@@ -407,9 +427,9 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         active=[bool(len(y)) for _,y in batches]+[bool(rows)]
         for i,(m,has_data) in enumerate(zip(adaptive,active)):
             if m is not None and has_data:
-                lr=advance(st['lr_states'][i],st['lr_scores'][i],args.online_learning_rate,policy)
-                if control_rl: lr=min(args.online_learning_rate,lr*st['rl_lr_multiplier'])
-                if control_rl: st['lr_states'][i]['lr']=lr
+                lr=reinforcement_advance(st['lr_states'][i],st['rl_generation_scores'][i],args.online_learning_rate,policy,{**settings['rl_lr_settings'],'seed':settings['rl_lr_settings']['seed']+i},st['generation']) if reinforcement else advance(st['lr_states'][i],st['lr_scores'][i],args.online_learning_rate,policy)
+                if control_rl and not reinforcement: lr=min(args.online_learning_rate,lr*st['rl_lr_multiplier'])
+                if control_rl and not reinforcement: st['lr_states'][i]['lr']=lr
                 m.optimizer.learning_rate.assign(lr)
                 run.logger.info('Online LR | model %d | generation %d | %s | %.9g',i,st['generation'],policy['online_lr_scheduler'],lr)
         weights=train_generation(models,train_fusion,batches,rows,mode,[e.cfg.batch_size for e in experts],run.logger,steps)
@@ -431,11 +451,11 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 for m,w in zip([e.model for e in experts]+[fusion],weights):
                     if w is not None: m.set_weights(w)
                 for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
-                if control_rl: state['control_transition']=st['control_transition']
+                if control_rl and not reinforcement: state['control_transition']=st['control_transition']
                 run.logger.info('Published generation %d | training/checkpoint %.3fs | submission-to-publication %.3fs',state['generation'],duration,time.monotonic()-submitted_at)
             issued_before=state['issued']
             try:
-                cutoff=completed_cutoff(time.time())
+                cutoff=completed_cutoff(time.time(),grace)
                 if cutoff>int(frame.Timestamp.iloc[-1]):
                     try:
                         updated=extend(frame,cutoff)
@@ -483,8 +503,8 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                     st['epoch']=state['last']; st['generation']+=1
                     if any(m is not None and len(y) for m,(_,y) in zip(models,batches)) or (train_fusion is not None and rows):
                         run.logger.info('Submitting generation %d | expert samples %s | fusion samples %d',st['generation'],[len(y) if m is not None else 0 for m,(_,y) in zip(models,batches)],len(rows) if train_fusion is not None else 0)
-                        if control_rl:
-                            errors=state['control_errors']; context=str(bucket(float(np.mean(errors)) if errors else 0.))
+                        if control_rl and not reinforcement:
+                            errors=state['control_errors']; context=str(bucket(float(np.mean(errors)) if errors else 0.,rl_settings.get('threshold',.001)))
                             action=control_rl.choose(context)
                             state['control_errors']=[]
                             st['rl_lr_multiplier']=[1.,.5,.25][action]
@@ -507,16 +527,16 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                             forecast_rl.mature(r,current,logger=run.logger)
                             error=abs(r['rl_baseline']-current)/r['current']
                             state['control_errors']=(state['control_errors']+[error])[-300:]
-                            if r.get('rl_control') is not None:
-                                context,action=r['rl_control']; control_rl.update(context,action,-error*1000,str(bucket(error)))
+                            if not reinforcement and r.get('rl_control') is not None:
+                                context,action=r['rl_control']; control_rl.update(context,action,-error*1000,str(bucket(error,rl_settings.get('threshold',.001))))
                                 run.logger.info('RL control reward | action %d | reward %+.6f | cumulative reward %+.6f (since update %d) | updates %d',action,-error*1000,control_rl.cumulative_reward,control_rl.reward_start_update,control_rl.updates)
-                        r=dict(r,actual=current,actual_utc=issue); observe(state['lr_scores'][-1],r['predicted'],current,r['current']) if train_fusion is not None else None; scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
+                        r=dict(r,actual=current,actual_utc=issue); score_lr(-1,dict(r,predicted=r.get('rl_baseline',r['predicted'])) if reinforcement else r,current) if train_fusion is not None else None; scored.append(r); state['total']+=1; state['sums']=[v+abs(r[k]-current) for v,k in zip(state['sums'],('predicted','bias_corrected','persistence'))]; append(run.path/'live_scores.csv',r); state['history']=(state['history']+[current-r['predicted']])[-args.calibration_window:]
                 state['pending']=remaining
                 remaining=[]
                 for r in state['expert_pending']:
                     if r['target_utc']>issue: remaining.append(r); continue
                     if issue-r['target_utc']<=10:
-                        observe(state['lr_scores'][expert_indices[r['model_id']]],r['predicted'],current,r['current'])
+                        score_lr(expert_indices[r['model_id']],r,current)
                         append(run.path/'expert_scores.csv',dict(r,actual=current,actual_utc=issue))
                 state['expert_pending']=remaining
                 prices=[]; max_feature=0.
@@ -558,7 +578,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                             try:
                                 # Display-only metadata; preserve existing CSV and checkpoint schemas.
                                 def diagnostic(r):
-                                    return dict(r,bias_correction_usd=r['bias_corrected']-r['predicted'],poll_seconds=POLL_SECONDS,max_abs_normalized_feature=r.get('max_abs_normalized_feature',float('nan')))
+                                    return dict(r,bias_correction_usd=r['bias_corrected']-r['predicted'],poll_seconds=poll,max_abs_normalized_feature=r.get('max_abs_normalized_feature',float('nan')))
                                 raw,bias,persist=state['sums']
                                 draw(dashboard,axes,[diagnostic(r) for r in scored[-300:]],diagnostic(dict(row,max_abs_normalized_feature=max_feature)),state['total'],np.array([raw,bias,raw,persist]),len(state['pending']),frame=pd.DataFrame(observations).drop(columns=['ChartPrice','ChartTimestamp','ChartProvider'],errors='ignore'),pending_rows=[diagnostic(r) for r in state['pending']])
                             except Exception:
@@ -570,9 +590,9 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             if state['issued']==issued_before:
                 missed_cycles+=1
                 run.logger.info('Inference cycle without forecast | total %d',missed_cycles)
-            if elapsed>POLL_SECONDS: run.logger.warning('Inference deadline missed: %.3fs',elapsed)
-            if fig is not None: plt.pause(max(.01,POLL_SECONDS-elapsed))
-            else: time.sleep(max(.01,POLL_SECONDS-elapsed))
+            if elapsed>poll: run.logger.warning('Inference deadline missed: %.3fs',elapsed)
+            if fig is not None: plt.pause(max(.01,poll-elapsed))
+            else: time.sleep(max(.01,poll-elapsed))
     except KeyboardInterrupt: run.logger.info('Stopping online session')
     finally:
         run.logger.info('Session inference cycles without forecast: %d',missed_cycles)
@@ -584,7 +604,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
             if result is not None:
                 _,st,_=result
                 for k in ('trained','epoch','generation','fusion_trained','lr_states'): state[k]=st[k]
-                if control_rl: state['control_transition']=st['control_transition']
+                if control_rl and not reinforcement: state['control_transition']=st['control_transition']
             if not failed: checkpoint(frame,state)
         if dashboard is not None:
             try: dashboard.savefig(run.path/'live_dashboard.png',dpi=120)

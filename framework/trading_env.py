@@ -3,12 +3,12 @@ import numpy as np
 from framework.rl_agent import bucket
 
 class TradingEnv:
-    def __init__(self, prices, fee_bps=5., slippage_bps=2., funding_bps=1., minutes=60, drawdown_limit=.1):
+    def __init__(self, prices, fee_bps=5., slippage_bps=2., funding_bps=1., minutes=60, drawdown_limit=.1, state_threshold=.001):
         self.prices=np.asarray(prices,dtype=float)
         if len(prices)<4 or not np.isfinite(self.prices).all() or min(self.prices)<=0 or not np.isfinite([fee_bps,slippage_bps,funding_bps,drawdown_limit]).all() or min(fee_bps,slippage_bps,funding_bps)<0 or not 0<drawdown_limit<1 or minutes<1: raise ValueError('Invalid trading environment')
         self.cost=(fee_bps+slippage_bps)/10000; self.funding=funding_bps/10000*minutes/480; self.limit=drawdown_limit
-        self.i=1; self.position=0; self.equity=1.; self.peak=1.; self.done=False
-    def state(self): return str((bucket(self.prices[self.i]/self.prices[self.i-1]-1),self.position))
+        self.state_threshold=state_threshold; self.i=1; self.position=0; self.equity=1.; self.peak=1.; self.done=False
+    def state(self): return str((bucket(self.prices[self.i]/self.prices[self.i-1]-1,self.state_threshold),self.position))
     def step(self,action):
         if self.done or action not in (0,1,2): raise ValueError('Invalid action')
         pos=[0,1,-1][action]; p=self.prices; old=self.equity

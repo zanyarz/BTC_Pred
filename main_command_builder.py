@@ -104,7 +104,7 @@ def config_values(action, v, template):
         raise ValueError('Configuration creation is unavailable for this operation')
     build_command(action, dict(v, config='main'))
     base, raw = load_config(template)
-    values = asdict(base)
+    values = {k:v for k,v in asdict(base).items() if v is not None or k=="historical_days"}
     values['data_path'] = yaml.safe_load(raw).get('data_path', str(base.data_path))
     keys = {'historical_days','horizon','lookback','feature_set','normalization','target',
             'model','heads','key_dim','blocks','ff_dim','activation','activation_res',
@@ -330,6 +330,12 @@ def build_command(action, v):
         if action=='Online individual' and v['model_id'].strip(): add('model_id',v['model_id'].strip())
 
     if action in {'Live ensemble','Online ensemble','Online individual'}:
+        if action=='Live ensemble' and v['ensemble_method']=='learned':
+            policy={k:type(default)(v.get(k,str(default))) for k,default in ONLINE_LR_DEFAULTS.items()}
+            validate_online_lr(policy)
+            if policy['online_lr_scheduler']!='constant':
+                add('online_learning_rate',v['online_learning_rate'])
+                for k,value in policy.items(): add(k,value)
 
         if action!='Online individual':
 
@@ -551,8 +557,9 @@ class Builder:
 
                 if k in self.vars:
 
-                    self.vars[k].set(v if isinstance(v,bool) else str(v) if v is not None else '')
+                    self.vars[k].set(shlex.join(v) if isinstance(v,list) and k=='ensemble_models' else v if isinstance(v,bool) else str(v) if v is not None else 'interactive' if k in ('ensemble_method','ensemble_strategy','online_scope') else '')
 
+            self.vars['ensemble_horizon'].set(str(cfg.horizon))
             self.refresh()
 
         except (OSError,ValueError) as exc:
@@ -602,9 +609,9 @@ class Builder:
             else:
                 f('config','Forecasting profile')
                 if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
-                    f('rl_trade_minutes','Trading interval (blank = prompt for Deep RL; 60 for classical)')
+                    f('rl_trade_minutes','Trading interval (blank = YAML or prompt)')
                     if a in {'Offline Deep RL trading','Online Deep RL trading'}:
-                        f('rl_config','Deep RL profile/path (blank = interactive)'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
+                        f('rl_config','Deep RL profile/path (blank = YAML or prompt)'); f('deep_rl_learning_rate','Learning rate override'); f('ensemble_models','Expert IDs (optional)')
                         if a=='Offline Deep RL trading': f('deep_rl_episodes','Episodes override')
                     elif a=='Offline classical RL trading': f('rl_episodes','Training episodes')
                 if a in {'RL live','RL online','Offline Deep RL trading','Online Deep RL trading'}: f('model_id','Model ID (optional)')
@@ -647,6 +654,10 @@ class Builder:
 
             else: f('model_id','Model ID (optional)')
 
+            if a=='Live ensemble':
+                f('online_learning_rate','Learned fusion LR'); f('online_lr_scheduler','Learned fusion LR scheduler',ONLINE_LR_CHOICES)
+                for key in ONLINE_LR_DEFAULTS:
+                    if key!='online_lr_scheduler': f(key,key.replace('_',' ').capitalize())
             if a in ONLINE:
 
                 f('online_method','Online learning method',('incremental','epoch'))
@@ -709,7 +720,7 @@ class Builder:
 
                 f('optimizer','Optimizer',('adam','adamw'))
 
-                f('lr_scheduler','LR scheduler',('none','plateau','cosine'))
+                f('lr_scheduler','LR scheduler',('none','plateau','cosine','reinforcement'))
 
                 for k,l in [('weight_decay','Weight decay (AdamW)'),('clipnorm','Global gradient clip norm (0 = off)'),('lr_patience','Plateau patience'),('lr_factor','Plateau factor'),('min_lr','Minimum LR'),('warmup_epochs','Warmup epochs')]: f(k,l)
 
@@ -793,6 +804,10 @@ class Builder:
             if exists and not messagebox.askyesno('Overwrite configuration?',f'Replace {path.name}?',parent=self.root): return
             with path.open('w' if exists else 'x',encoding='utf-8') as out:
                 yaml.safe_dump(values,out,sort_keys=False)
+                optional={'model_id':'EXPERIMENT_ID','ensemble_models':'[EXPERT_1, EXPERT_2]','ensemble_strategy':'architectural','ensemble_method':'mean','online_scope':'both','rl_config':'dqn01','deep_input_mode':'hybrid','rl_trade_minutes':'1'}
+                out.write('\n# Optional user decisions (uncomment when relevant)\n')
+                for key,value in optional.items():
+                    if key not in values: out.write(f'# {key}: {value}\n')
             self.vars['config'].set(name); self.apply_profile(); self.render()
             self.status.set(f'Saved configs/{name}.yaml. Ready to copy command.')
         except (ValueError,OSError,KeyError) as exc:

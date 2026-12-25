@@ -30,7 +30,7 @@ class SuiteTests(unittest.TestCase):
         import subprocess, sys
         from pathlib import Path
         script = Path(__file__).resolve().parents[1] / 'main.py'
-        for flags in (['--suite-configs','run02'], ['--suite','--suite-configs','run02','--config','run03'], ['--suite','--suite-configs','missing_profile'], ['--suite-losses', 'mse'], ['--suite', '--suite-losses', 'unknown'], ['--suite', '--update-data']):
+        for flags in (['--suite-configs','run08'], ['--suite','--suite-configs','run08','--config','main_offline'], ['--suite','--suite-configs','missing_profile'], ['--suite-losses', 'mse'], ['--suite', '--suite-losses', 'unknown'], ['--suite', '--update-data']):
             result = subprocess.run([sys.executable, str(script), *flags], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2, result.stderr)
 
@@ -76,18 +76,18 @@ class SuiteTests(unittest.TestCase):
         from framework.suite import profile_cases
         profiles = [(Namespace(config=name, suite_features=None, suite_normalizations=None,
                                suite_seeds=None, suite_losses=['mae']), load_config(name)[0])
-                    for name in ('run02','run03','run04')]
+                    for name in ('run08','main_offline','main_live_online')]
         cases = profile_cases(profiles)
-        self.assertEqual([c[0].config for c in cases], ['run02','run03','run04'])
-        self.assertEqual([c[1].blocks for c in cases], [2,3,4])
+        self.assertEqual([c[0].config for c in cases], ['run08','main_offline','main_live_online'])
+        self.assertEqual([c[1].blocks for c in cases], [4,4,4])
         self.assertEqual([c[-1] for c in cases], ['mae']*3)
 
     def test_multi_config_builder(self):
         import shlex
         from main_command_builder import DEFAULTS, build_command
-        args = shlex.split(build_command('Multi-config suite', dict(DEFAULTS, suite_configs='run02 run03 run04', suite_losses='mae')))
-        self.assertEqual(args, ['python','main.py','--suite','--suite-configs','run02','run03','run04','--suite-losses','mae'])
-        for invalid in ('run02 run02','missing_profile'):
+        args = shlex.split(build_command('Multi-config suite', dict(DEFAULTS, suite_configs='run08 main_offline main_live_online', suite_losses='mae')))
+        self.assertEqual(args, ['python','main.py','--suite','--suite-configs','run08','main_offline','main_live_online','--suite-losses','mae'])
+        for invalid in ('run08 run08','missing_profile'):
             with self.assertRaises(ValueError):
                 build_command('Multi-config suite', dict(DEFAULTS, suite_configs=invalid))
 
@@ -98,7 +98,7 @@ class SuiteTests(unittest.TestCase):
         from unittest.mock import patch
         script = Path(__file__).resolve().parents[1] / 'main.py'
         with TemporaryDirectory() as tmp:
-            argv = [str(script), '--suite', '--suite-configs', 'run02', 'run03', 'run04',
+            argv = [str(script), '--suite', '--suite-configs', 'run08', 'main_offline', 'main_live_online',
                     '--suite-losses', 'mae', '--epochs', '20', '--warmup-epochs', '0',
                     '--experiment-dir', tmp]
             with patch.object(sys, 'argv', argv), patch('framework.suite.run_suite') as dispatch:
@@ -106,7 +106,7 @@ class SuiteTests(unittest.TestCase):
                     runpy.run_path(str(script), run_name='__main__')
                 self.assertEqual(done.exception.code, 0)
                 profiles = dispatch.call_args.kwargs['profiles']
-                self.assertEqual([a.config for a,c in profiles], ['run02','run03','run04'])
-                self.assertEqual([c.blocks for a,c in profiles], [2,3,4])
+                self.assertEqual([a.config for a,c in profiles], ['run08','main_offline','main_live_online'])
+                self.assertEqual([c.blocks for a,c in profiles], [4,4,4])
                 self.assertEqual([c.epochs for a,c in profiles], [20]*3)
                 self.assertEqual([a.suite_losses for a,c in profiles], [['mae']]*3)

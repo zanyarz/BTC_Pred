@@ -6,22 +6,15 @@ from framework.deep_rl_models import build_model
 from framework.deep_rl_state import state_shape, lookback
 
 def effective_replay_config(cfg, train_bars):
-    """Cap replay sizes for short episodes without mutating the profile.
-
-    TradingEnv starts at bar 1 and ends at the final bar. Reserve roughly
-    half of a full episode for updates; early drawdown exits can shorten it.
-    """
+    """Validate episode length and preserve configured replay sizes."""
     transitions = int(train_bars) - max(1, lookback(cfg)-1) - 1
     if transitions < 2:
         raise ValueError('Need at least two training transitions for Deep RL')
-    effective = dict(cfg)
-    effective['replay_warmup'] = min(cfg['replay_warmup'], max(1, transitions // 2))
-    effective['batch_size'] = min(cfg['batch_size'], effective['replay_warmup'])
-    return effective
+    return dict(cfg)
 
 class DeepAgent:
     @on_device('Deep RL construction')
-    def __init__(self,width,cfg):
+    def __init__(self,width,cfg,online=False):
         import tensorflow as tf
         from tensorflow import keras
         keras.utils.set_random_seed(cfg['seed']); self.cfg=cfg
@@ -29,7 +22,34 @@ class DeepAgent:
         self.target=keras.models.clone_model(self.model); self.target.set_weights(self.model.get_weights())
         self.replay=deque(maxlen=cfg['replay_capacity']); self.steps=0; self.updates=0
         self.width = width
+        self.online = online
+        self.lr_controller = self.make_lr_controller()
         self.bind_training()
+
+    def make_lr_controller(self, state=None):
+        c = self.cfg
+        if c.get('online_lr_scheduler' if self.online else 'lr_scheduler', 'constant') != 'reinforcement':
+            if state is not None: raise ValueError('Unexpected LR controller recovery state')
+            return None
+        from framework.rl_lr_scheduler import ReinforcementLR
+        base = c['learning_rate']
+        return ReinforcementLR(base, base*c['rl_lr_min_ratio'], base*c['rl_lr_max_ratio'],
+                               c['rl_lr_factors'], c['seed'], c['rl_lr_alpha'], c['rl_lr_epsilon'], state=state)
+
+    def lr_feedback(self, mean_reward):
+        # Positive lower-is-better transform of signed trading reward.
+        if self.lr_controller is not None:
+            metric = float(np.exp(-np.clip(mean_reward, -20., 20.)))
+            lr = float(self.model.optimizer.learning_rate.numpy())
+            self.model.optimizer.learning_rate.assign(self.lr_controller.step(metric, lr))
+
+    def lr_state(self):
+        return self.lr_controller.dump() if self.lr_controller is not None else None
+
+    def restore_lr(self, state):
+        if self.lr_controller is not None and state is None:
+            raise ValueError('Missing reinforcement LR recovery state')
+        self.lr_controller = self.make_lr_controller(state)
 
     def bind_training(self):
         import tensorflow as tf

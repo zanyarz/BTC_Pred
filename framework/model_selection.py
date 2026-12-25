@@ -6,8 +6,6 @@ def choose_individual(experts):
     if not experts:
         raise ValueError('No usable completed offline models')
     if not sys.stdin.isatty():
-        if len(experts) == 1:
-            return experts[0]
         raise ValueError('Specify --model-id for non-interactive model selection')
     print('Available trained forecasting models:')
     for i, expert in enumerate(experts, 1):

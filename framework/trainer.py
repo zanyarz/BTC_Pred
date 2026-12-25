@@ -59,7 +59,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
     model = create_model(tr.X.shape[-1], cfg) if parent is None else keras.models.load_model(parent/('model.keras' if legacy else 'latest.keras'))
     if parent is not None:
         old = read(parent/'config.json')
-        for key, default in [('loss','mse'),('optimizer','adam'),('weight_decay',0.0),('clipnorm',0.0), *[(k,getattr(cfg,k)) for k in ('learning_rate','min_lr','warmup_epochs','lr_scheduler','lr_patience','lr_factor','lr_monitor','checkpoint_monitor','early_stopping_monitor','patience','batch_size','shuffle','seed')]]:
+        for key, default in [('loss','mse'),('optimizer','adam'),('weight_decay',0.0),('clipnorm',0.0), *[(k,getattr(cfg,k)) for k in ('learning_rate','min_lr','warmup_epochs','lr_scheduler','rl_lr_factors','rl_lr_max_ratio','rl_lr_alpha','rl_lr_epsilon','lr_patience','lr_factor','lr_monitor','checkpoint_monitor','early_stopping_monitor','patience','batch_size','shuffle','seed')]]:
             if old.get(key,default) != getattr(cfg,key):
                 raise ValueError(f'Resume requires matching {key}; use from-scratch to change training objective or optimizer settings')
         if state is not None:
@@ -168,7 +168,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
                 'legacy_schedule':legacy or bool(state and state.get('legacy_schedule')),
                 'learning_rate':float(self.model.optimizer.learning_rate.numpy()),
                 'optimizer_iterations':int(self.model.optimizer.iterations.numpy()),
-                'early_stopping':callback_state(stopping),'plateau':callback_state(plateau) if plateau else {},
+                'early_stopping':callback_state(stopping),'plateau':callback_state(plateau) if plateau else ({'reinforcement':next(c.controller.dump() for c in lr_callbacks if hasattr(c,'controller'))} if cfg.lr_scheduler=='reinforcement' else {}),
                 'sha256':{n:digest(run.path/n) for n in ('latest.keras','best.keras','training_history.csv')}})
     callbacks = [PriceMetric(), GlobalEpoch(), EpochLog()] + lr_callbacks + [GlobalCSV(str(run.path/'training_history.csv'),append=parent is not None and not fine_tune), best, stopping, Latest(), keras.callbacks.TerminateOnNaN()]
     history = model.fit(tr.X, train_target, validation_data=(va.X, val_target), epochs=cfg.epochs,

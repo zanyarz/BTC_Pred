@@ -35,7 +35,7 @@ class AsyncTests(unittest.TestCase):
                         self.assertEqual(a.steps,(6 if mode=='incremental' else 2) if scope!='fusion' else 0)
     def test_invalid_scope(self):
         with self.assertRaises(ValueError): choose_scope('mean','both')
-        self.assertEqual(choose_scope('learned'),'both')
+        with self.assertRaisesRegex(ValueError,'online_scope'): choose_scope('learned')
     def test_consecutive_publication(self):
         a=Fake(); w=TrainingWorker(); serving=Fake()
         try:

@@ -10,7 +10,7 @@ def epoch_lr(cfg, epoch, current, schedule_epochs=None):
     if cfg.lr_scheduler == 'cosine':
         progress = min(1., max(0., (epoch-w)/max(1,(schedule_epochs or cfg.epochs)-w-1)))
         return cfg.min_lr + (cfg.learning_rate-cfg.min_lr)*(1+math.cos(math.pi*progress))/2
-    if epoch == w:
+    if epoch == w and (w or cfg.lr_scheduler != 'reinforcement'):
         return cfg.learning_rate
     return current
 
@@ -39,6 +39,15 @@ def training_callbacks(cfg, offset=0, schedule_epochs=None, state=None, legacy=F
         def on_epoch_end(self, epoch, logs=None):
             if offset + epoch >= cfg.warmup_epochs:
                 super().on_epoch_end(epoch, logs)
+    class Reinforcement(keras.callbacks.Callback):
+        def __init__(self):
+            super().__init__()
+            from framework.rl_lr_scheduler import ReinforcementLR
+            self.controller=ReinforcementLR(cfg.learning_rate,cfg.min_lr,cfg.learning_rate*cfg.rl_lr_max_ratio,cfg.rl_lr_factors,cfg.seed,cfg.rl_lr_alpha,cfg.rl_lr_epsilon,(state or {}).get('reinforcement'))
+        def on_epoch_end(self, epoch, logs=None):
+            if offset+epoch < cfg.warmup_epochs or cfg.lr_monitor not in (logs or {}): return
+            lr=float(self.model.optimizer.learning_rate.numpy())
+            self.model.optimizer.learning_rate.assign(self.controller.step(float(logs[cfg.lr_monitor]),lr))
     callbacks = []
     if cfg.warmup_epochs or cfg.lr_scheduler == 'cosine':
         def schedule(e, lr):
@@ -48,4 +57,6 @@ def training_callbacks(cfg, offset=0, schedule_epochs=None, state=None, legacy=F
     if cfg.lr_scheduler == 'plateau':
         callbacks.append(Plateau(monitor=cfg.lr_monitor,mode='min',factor=cfg.lr_factor,patience=cfg.lr_patience,min_lr=cfg.min_lr,verbose=1))
     callbacks.append(LRLog())
+    if cfg.lr_scheduler == "reinforcement":
+        callbacks.append(Reinforcement())
     return callbacks

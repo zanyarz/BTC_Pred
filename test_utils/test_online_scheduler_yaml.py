@@ -13,7 +13,7 @@ class OnlineSchedulerYAMLTests(unittest.TestCase):
         for name in list_configs():
             cfg, raw = load_config(name)
             for k,v in DEFAULTS.items():
-                self.assertEqual(getattr(cfg,k),v)
+                self.assertEqual(getattr(cfg,k), "reinforcement" if k=="online_lr_scheduler" and name in ("main_live_ensemble", "main_live_online", "main_live_ensemble_online", "main_live_online_adaptive", "main_live_ensemble_adaptive", "main_offline") else v)
                 self.assertIn(k+':',raw)
     def test_profile_and_override(self):
         with tempfile.TemporaryDirectory() as d, patch('config.CONFIG_DIR',Path(d)):

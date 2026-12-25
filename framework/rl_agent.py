@@ -26,12 +26,12 @@ def bucket(value, threshold=.001): return -1 if value < -threshold else 1 if val
 
 class ForecastPolicy:
     """Delayed contextual bandit: baseline, bounded corrections, or expert selection."""
-    def __init__(self, count=0, cap=.002, seed=42, alpha=.1, epsilon=.1, state=None):
+    def __init__(self, count=0, cap=.002, seed=42, alpha=.1, epsilon=.1, state=None, threshold=.001):
         if not 0<cap<=.02: raise ValueError('RL correction cap must be in (0, .02]')
-        self.count=count; self.cap=cap
+        self.count=count; self.cap=cap; self.threshold=threshold
         self.agent=Agent(3+count,seed,alpha,epsilon,0.,state=state)
     def issue(self,row,prices=(),horizons=(),horizon=1,logger=None):
-        c=row['current']; p=row['predicted']; s=str(bucket(p/c-1)); a=self.agent.choose(s)
+        c=row['current']; p=row['predicted']; s=str(bucket(p/c-1,self.threshold)); a=self.agent.choose(s)
         candidates=[p,p-c*self.cap,p+c*self.cap]
         candidates.extend(c*math.exp(horizon*math.log(v/c)/h) for v,h in zip(prices,horizons))
         if len(candidates)!=self.agent.actions: raise ValueError('Expert count mismatch')

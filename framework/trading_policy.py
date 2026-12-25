@@ -9,10 +9,10 @@ def run_trading_policy(frame,run,args):
     if minutes<1 or args.rl_episodes<1: raise ValueError('Invalid trading settings')
     # Use only completed bars; timestamp is candle opening time.
     close=frame.set_index('Datetime').Close.resample(f'{minutes}min').agg(['last','count'])
-    completed=close.loc[close['count']==minutes,'last']; prices=completed.to_numpy(); split=int(len(prices)*.8)
+    completed=close.loc[close['count']==minutes,'last']; prices=completed.to_numpy(); split=int(len(prices)*args.trading_train_fraction)
     if min(split,len(prices)-split)<4: raise ValueError('Insufficient complete swing bars')
-    settings=dict(fee_bps=args.rl_fee_bps,slippage_bps=args.rl_slippage_bps,funding_bps=args.rl_funding_bps,minutes=minutes,drawdown_limit=args.rl_drawdown_limit)
-    agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon)
+    settings=dict(fee_bps=args.rl_fee_bps,slippage_bps=args.rl_slippage_bps,funding_bps=args.rl_funding_bps,minutes=minutes,drawdown_limit=args.rl_drawdown_limit,state_threshold=args.rl_state_threshold)
+    agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon,gamma=args.rl_gamma)
     episode_rewards=[]
     for _ in range(args.rl_episodes):
         total_reward=0.
@@ -36,7 +36,7 @@ def run_trading_policy(frame,run,args):
     exp_name = getattr(run, 'exp_name', None) or getattr(run, 'id', run.path.name)
     title = f"Offline RL Trading Policy Analytics (Tabular Q-learning) - Exp. Name: {exp_name}"
     subtitle = (f"Profile: {getattr(run, 'profile_name', None) or 'default'} | BTC/USD | "
-                f"{minutes}-minute bars | {args.rl_episodes} episodes | 80/20 chronological split\n"
+                f"{minutes}-minute bars | {args.rl_episodes} episodes | {args.trading_train_fraction:.0%} train chronological split\n"
                 f"Experiment ID: {run.path.name}")
     plot_trading(run.path, prices[split:], episode_rewards, histories, results, title, subtitle, timestamps=completed.index[split:])
     run.logger.info('Trading dashboard: %s', run.path/'trading_dashboard.png')
