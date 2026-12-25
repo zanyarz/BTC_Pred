@@ -27,15 +27,13 @@ ROOT = Path(__file__).resolve().parent
 ACTIONS = {
     'Download data': '',
     'Update data': '--update-data',
-    'Inspect data': '',
-    'Prepare data': '--prepare',
 
-    'Train one model': '--from-scratch',
+    'Train one model': '--train --from-scratch',
     'Interactive training': '--train',
-    'Resume training': '--resume',
     'Load model': '--load',
     'Experiment suite': '--suite',
     'Multi-config suite': '--suite',
+    'Resume training': '--resume',
     'Resume experiment suite': '--suite-resume',
     'Resume multi-config suite': '--suite-resume',
 
@@ -69,13 +67,20 @@ ACTIONS = {
     'Regression tests': '',
 }
 
+STAGE_NAMES = ('Data management', 'Offline training', 'Evaluation', 'Individual forecasting', 'Ensemble forecasting', 'Classical RL', 'Deep RL', 'Recovery', 'Utilities')
+STAGE_STARTS = ('Download data','Train one model','Evaluate validation','Live forecasting','Live ensemble','Offline classical RL trading','Offline Deep RL trading','Recover live session','Command center')
+ACTION_LABELS = {}
+for action in ACTIONS:
+    if action in STAGE_STARTS: stage = STAGE_STARTS.index(action)
+    ACTION_LABELS[action] = f'{stage+1:02d} — {STAGE_NAMES[stage]} | {action}'
+
 TRAIN = {'Train one model','Interactive training','Resume training','Experiment suite','Resume experiment suite'}
 
 EVAL = {'Evaluate validation','Evaluate test'}
 
 LIVE = {'Live forecasting','Recover live session'}
 
-MODEL = TRAIN | EVAL | LIVE | {'Load model','Prepare data'}
+MODEL = TRAIN | EVAL | LIVE | {'Load model'}
 
 FEATURES = ('basic','relative','extended','relative_price','extended_price')
 
@@ -87,13 +92,15 @@ from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES a
 
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_configs='',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
 DEFAULTS['lookback'] = '1'
+DEFAULTS['recovery_limit'] = ''
+DEFAULTS.update(rl_lr_factors='0.25 0.5 0.8 1 1.2 2 4',rl_lr_max_ratio='2.0',rl_lr_alpha='0.1',rl_lr_epsilon='0.1')
 DEFAULTS['suite_epochs'] = ''
 DEFAULTS.update(rl_config='',rl_trade_minutes='',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20',rl_alpha='',rl_epsilon='',rl_cap='',rl_fee_bps='',rl_slippage_bps='',rl_funding_bps='',rl_drawdown_limit='')
 DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
 
 
-BUILD_ACTIONS = {'Train one model', 'Interactive training', 'Prepare data'}
+BUILD_ACTIONS = {'Train one model', 'Interactive training'}
 NEW_PROFILE = 'New...'
 
 
@@ -117,6 +124,8 @@ def config_values(action, v, template):
         value = v[CLI_FIELDS.get(k,k)]
         if k == 'historical_days': values[k] = int(value) or None
         else: values[k] = type(getattr(base,k))(value)
+    values['rl_lr_factors'] = [float(x) for x in v['rl_lr_factors'].split()]
+    for k in ('rl_lr_max_ratio','rl_lr_alpha','rl_lr_epsilon'): values[k]=float(v[k])
     if v['data'].strip(): values['data_path'] = v['data'].strip()
     elif base.data_path != Config().data_path: values['data_path'] = str(Config().data_path.relative_to(ROOT))
     if values['lookback'] < 1: raise ValueError('Lookback must be positive')
@@ -189,7 +198,7 @@ def build_command(action, v):
     if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
         if action=='Recover RL':
             a=['python','main.py']; a.extend(['--live-rl-recover'] + ([v['rl_resume'].strip()] if v['rl_resume'].strip() else []))
-            if v['live_limit'].strip() and integer('live_limit')!='0': add('live_limit',integer('live_limit'))
+            if v.get('recovery_limit','').strip(): add('live_limit',integer('recovery_limit'))
         else:
             add('config',required('config'))
             if action in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
@@ -219,6 +228,18 @@ def build_command(action, v):
                 if v['ensemble_horizon'].strip(): add('horizon',integer('ensemble_horizon',1))
                 for k in ('ensemble_method','ensemble_strategy','online_scope'):
                     if v[k]!='interactive': add(k,v[k])
+        if action in {'RL live','RL online','RL ensemble'}:
+            add('live_limit',integer('live_limit'))
+            if v['no_live_plot']: a.append('--no-live-plot')
+            w=integer('calibration_window',2); m=integer('calibration_minimum',2)
+            if int(m)>int(w): raise ValueError('Calibration minimum cannot exceed window')
+            add('calibration_window',w); add('calibration_minimum',m)
+        if action in {'Offline classical RL trading','Offline Deep RL trading'}:
+            if v['data'].strip(): add('data',v['data'].strip())
+        if action=='Offline classical RL trading':
+            add('days',integer('days'))
+            for k in ('rl_alpha','rl_epsilon'):
+                if v[k].strip(): add(k,v[k].strip())
         if action in {'Online Deep RL trading','Online classical RL trading'}:
             add('live_limit',integer('live_limit'))
             if v['no_live_plot']: a.append('--no-live-plot')
@@ -241,6 +262,7 @@ def build_command(action, v):
         if action=='Recover live session': a.extend(['--live-recover'] + ([v['live_resume'].strip()] if v['live_resume'].strip() else []))
 
         elif v['model_id'].strip(): add('model_id',v['model_id'].strip())
+        if action=='Live forecasting': add('config',required('config'))
 
         for k in ('data','experiment_dir','exp_name'):
 
@@ -254,7 +276,15 @@ def build_command(action, v):
 
         if action in EVAL and v['plot']: a.append('--plot')
 
-        if action=='Evaluate validation' and v['calibrate']: a.append('--calibrate')
+        if action=='Evaluate validation' and v['calibrate']:
+            a.append('--calibrate')
+            w=integer('calibration_window',2); m=integer('calibration_minimum',2)
+            if int(m)>int(w): raise ValueError('Calibration minimum cannot exceed window')
+            add('calibration_window',w); add('calibration_minimum',m)
+        if action=='Live forecasting':
+            w=integer('calibration_window',2); m=integer('calibration_minimum',2)
+            if int(m)>int(w): raise ValueError('Calibration minimum cannot exceed window')
+            add('calibration_window',w); add('calibration_minimum',m)
 
         if action=='Resume training':
 
@@ -333,9 +363,8 @@ def build_command(action, v):
         if action=='Live ensemble' and v['ensemble_method']=='learned':
             policy={k:type(default)(v.get(k,str(default))) for k,default in ONLINE_LR_DEFAULTS.items()}
             validate_online_lr(policy)
-            if policy['online_lr_scheduler']!='constant':
-                add('online_learning_rate',v['online_learning_rate'])
-                for k,value in policy.items(): add(k,value)
+            add('online_learning_rate',v['online_learning_rate'])
+            for k,value in policy.items(): add(k,value)
 
         if action!='Online individual':
 
@@ -476,6 +505,15 @@ def build_command(action, v):
 
 
 
+def diagnostic_preset(command):
+    args=shlex.split(command)
+    if '--prepare' in args: return True
+    if args[:2]==['python','main.py'] and '--days' in args:
+        operations={flag for flags in ACTIONS.values() for flag in flags.split() if flag.startswith('--')}
+        return not bool(operations.intersection(args))
+    return False
+
+
 class Builder:
 
     def __init__(self, root):
@@ -492,7 +530,7 @@ class Builder:
 
             with (ROOT/'command_center.csv').open(encoding='utf-8-sig',newline='') as f:
 
-                self.presets={f"{r['number']}. {r['description']}":r['command'] for r in csv.DictReader(f)}
+                self.presets={f"{r['number']}. {r['description']}":r['command'] for r in csv.DictReader(f) if not diagnostic_preset(r['command'])}
 
         except (OSError,KeyError,csv.Error): pass
 
@@ -502,7 +540,54 @@ class Builder:
 
         ttk.Label(outer,text='Configure an application, build a YAML profile, or copy its command. Nothing is executed.').pack(anchor='w',pady=(4,12))
 
-        ttk.Combobox(outer,textvariable=self.action,values=list(ACTIONS),state='readonly').pack(fill='x')
+        # Stage selector follows the framework execution roadmap.
+        stage_labels = [
+            f'{i+1:02d} — {name}'
+            for i, name in enumerate(STAGE_NAMES)
+        ]
+
+        stage_actions = {label: [] for label in stage_labels}
+
+        for action, label in ACTION_LABELS.items():
+            category = label.split(' | ', 1)[0]
+            stage_actions[category].append(action)
+
+        ttk.Label(outer, text='Execution stage').pack(anchor='w')
+
+        stage_selector = ttk.Combobox(
+            outer, values=stage_labels, state='readonly'
+        )
+        stage_selector.current(0)
+        stage_selector.pack(fill='x', pady=(0, 4))
+
+        ttk.Label(outer, text='Operation').pack(anchor='w')
+
+        operation = ttk.Combobox(
+            outer,
+            values=stage_actions[stage_labels[0]],
+            state='readonly'
+        )
+        operation.current(0)
+        operation.pack(fill='x', pady=(0, 4))
+
+        def select_stage(event=None):
+            operation.configure(
+                values=stage_actions[stage_selector.get()]
+            )
+            operation.current(0)
+            self.action.set(operation.get())
+
+        stage_selector.bind(
+            '<<ComboboxSelected>>', select_stage
+        )
+        operation.bind(
+            '<<ComboboxSelected>>',
+            lambda e: self.action.set(operation.get())
+        )
+
+        ttk.Label(
+            outer, text='Configuration profile'
+        ).pack(anchor='w')
 
         self.template = 'main'
         selector=self.selector=ttk.Combobox(outer,textvariable=self.vars['config'],values=list_configs(),state='readonly')
@@ -557,7 +642,7 @@ class Builder:
 
                 if k in self.vars:
 
-                    self.vars[k].set(shlex.join(v) if isinstance(v,list) and k=='ensemble_models' else v if isinstance(v,bool) else str(v) if v is not None else 'interactive' if k in ('ensemble_method','ensemble_strategy','online_scope') else '')
+                    self.vars[k].set(' '.join(map(str,v)) if isinstance(v,list) and k=='rl_lr_factors' else shlex.join(v) if isinstance(v,list) and k=='ensemble_models' else v if isinstance(v,bool) else str(v) if v is not None else 'interactive' if k in ('ensemble_method','ensemble_strategy','online_scope') else '')
 
             self.vars['ensemble_horizon'].set(str(cfg.horizon))
             self.refresh()
@@ -605,9 +690,8 @@ class Builder:
 
         elif a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading','RL live','RL online','RL ensemble','Recover RL'}:
             if a=='Recover RL':
-                f('rl_resume','RL experiment ID (blank = select)'); f('live_limit','Limit override (0 = saved/default)')
+                f('rl_resume','RL experiment ID (blank = select)'); f('recovery_limit','Limit override (blank = saved; 0 = unlimited)')
             else:
-                f('config','Forecasting profile')
                 if a in {'Online Deep RL trading','Online classical RL trading','Offline Deep RL trading','Offline classical RL trading'}:
                     f('rl_trade_minutes','Trading interval (blank = YAML or prompt)')
                     if a in {'Offline Deep RL trading','Online Deep RL trading'}:
@@ -625,6 +709,12 @@ class Builder:
                         if k!='online_lr_scheduler': f(k,k.replace('_',' '))
                 if a=='RL ensemble':
                     f('ensemble_horizon','Target horizon (optional)'); f('ensemble_models','Expert IDs (optional)'); f('ensemble_method','Method',('mean','learned','interactive')); f('ensemble_strategy','Strategy',('architectural','temporal','hybrid','interactive')); f('online_scope','Scope',('experts','fusion','both','interactive'))
+            if a in {'RL live','RL online','RL ensemble'}:
+                f('live_limit','Forecast limit (0 = unlimited)'); f('no_live_plot','Disable live dashboard')
+                f('calibration_window','Calibration window'); f('calibration_minimum','Calibration minimum')
+            if a in {'Offline classical RL trading','Offline Deep RL trading'}: f('data','Dataset override (market input for Deep RL)')
+            if a=='Offline classical RL trading':
+                f('days','Historical days (0 = all)'); f('rl_alpha','RL alpha'); f('rl_epsilon','RL epsilon')
             if a in {'Online Deep RL trading','Online classical RL trading'}:
                 f('live_limit','Elapsed minutes (0 = unlimited)'); f('no_live_plot','Disable live dashboard')
                 if a=='Online classical RL trading':
@@ -696,7 +786,7 @@ class Builder:
 
                 if a in BUILD_ACTIONS: f('lookback','Lookback (observations; save via Build config)')
 
-                f('model','Architecture name',tuple(sorted(p.stem for p in (ROOT/'architectures').glob('*.py') if not p.name.startswith('_'))))
+                f('model','Architecture name',tuple(sorted(p.stem for p in (ROOT/'architectures').glob('*.py') if not p.name.startswith(('_','dqn_')))))
 
                 for k,l in [('heads','Attention heads'),('key_dim','Key dimension'),('blocks','Attention blocks'),('ff_dim','Feed-forward dimension')]: f(k,l)
 
@@ -721,6 +811,8 @@ class Builder:
                 f('optimizer','Optimizer',('adam','adamw'))
 
                 f('lr_scheduler','LR scheduler',('none','plateau','cosine','reinforcement'))
+                if a in BUILD_ACTIONS:
+                    for k in ('rl_lr_factors','rl_lr_max_ratio','rl_lr_alpha','rl_lr_epsilon'): f(k,k+' (YAML; Build config)')
 
                 for k,l in [('weight_decay','Weight decay (AdamW)'),('clipnorm','Global gradient clip norm (0 = off)'),('lr_patience','Plateau patience'),('lr_factor','Plateau factor'),('min_lr','Minimum LR'),('warmup_epochs','Warmup epochs')]: f(k,l)
 
@@ -755,6 +847,10 @@ class Builder:
 
             if a in BUILD_ACTIONS and v['config']!=NEW_PROFILE and int(v['lookback'])!=load_config(v['config'])[0].lookback:
                 raise ValueError('Lookback is YAML-only. Select New... and Build config to save changes.')
+            if a in BUILD_ACTIONS and v['config']!=NEW_PROFILE:
+                cfg=load_config(v['config'])[0]
+                if [float(x) for x in v['rl_lr_factors'].split()]!=cfg.rl_lr_factors or any(float(v[k])!=getattr(cfg,k) for k in ('rl_lr_max_ratio','rl_lr_alpha','rl_lr_epsilon')):
+                    raise ValueError('RL controller settings are YAML-only. Select New... and Build config.')
             self.command=build_command(a,v); msg='Ready to copy. Run from BTC_Pred in your activated environment.'
 
             if a=='Multi-config suite': msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
@@ -778,8 +874,8 @@ class Builder:
 
                 msg=f"Saved: {saved['method']} / {saved['online_method']} / {saved['scope']} / {saved['horizon']}m / {len(saved['experts'])} expert(s). "+msg
 
-            if a in ONLINE or a in {'RL online','RL ensemble'}: msg+=' Expert losses are inherited from saved models. Fresh learned fusion offers nine losses (MSE default); recovery retains the saved loss.'
-            if a=='Live ensemble': msg+=' Fresh learned fusion offers nine losses interactively (MSE default).'
+            if a in ONLINE or a in {'RL online','RL ensemble'}: msg+=' Expert losses are inherited from saved models. Fresh learned fusion uses YAML fusion_loss (built-in MSE fallback); recovery retains the saved loss.'
+            if a=='Live ensemble': msg+=' Fresh learned fusion uses the selected YAML fusion_loss (built-in MSE fallback).'
             if a in {'Offline Deep RL trading','Online Deep RL trading'}: msg+=' DQN loss is set in the selected Deep RL YAML profile (Huber, MSE or MAE).'
 
             if a=='Experiment sifting': msg+=' Select 25%, 50% or 75% in the terminal; review and confirm permanent deletion.'

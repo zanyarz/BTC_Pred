@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) — V12.4
+# BTC OHLCV Research Framework (with Unified Attention) — V12.5
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
@@ -146,7 +146,7 @@ From raw market data to continuously adapting deep learning models — one integ
 
 ## Framework Execution Roadmap
 
-After cloning the repository, install and activate the appropriate environment (see Installation). Then follow this recommended research path. The graphical Command Builder and Terminal Command Center organize operations in the same general execution order.
+After cloning the repository, install and activate the appropriate environment (see Installation). Then follow this recommended research path. The graphical Command Builder and Terminal Command Center organize operations in execution order. Standalone inspection and preparation remain documented CLI diagnostics and are excluded from the graphical operation selector and preset list.
 
 | Stage | Operation | Offline / Frozen Models | Online / Adaptive Learning |
 |---|---|---|---|
@@ -475,7 +475,7 @@ python main.py --config main --model my_architecture --from-scratch --exp-name c
 
 `configs/main.yaml` is the canonical general-purpose forecasting and operational configuration. Its sections follow the Framework Execution Roadmap: data preparation, offline training, evaluation and calibration, individual forecasting and online adaptation, ensemble forecasting, classical RL trading and Deep RL trading. Shared settings appear once at their first relevant stage. Recovery uses saved session state rather than a separate profile.
 
-Create custom profiles by copying `main.yaml`, editing the desired settings and saving under a distinct name in `configs/`. For example, `cp configs/main.yaml configs/depth4.yaml`, then set `blocks: 4` in the copy. Select it with `--config depth4` (profile name, not a path). Profiles are standalone; the CLI operation selects the workflow. The Command Builder also supports **New...** and **Build config** for training and preparation, using the selected template and preserving YAML-only settings.
+Create custom profiles by copying `main.yaml`, editing the desired settings and saving under a distinct name in `configs/`. For example, `cp configs/main.yaml configs/depth4.yaml`, then set `blocks: 4` in the copy. Select it with `--config depth4` (profile name, not a path). Profiles are standalone; the CLI operation selects the workflow. The Command Builder also supports **New...** and **Build config** for fresh and interactive training, using the selected template and preserving YAML-only settings.
 
 | Configuration | Purpose |
 |---|---|
@@ -931,7 +931,7 @@ Additional canonical settings (see the corresponding sections above; use existin
 | Online learning | `online_method: incremental`, `online_learning_rate: 0.00001`, `online_interval: null`, `online_days: null` |
 | Online scheduling | `online_lr_scheduler: reinforcement`, `online_lr_cycle: 60`, `online_min_lr_ratio: 0.1`, `online_max_lr_ratio: 2.0`, `online_lr_window: 60`, `online_lr_patience: 3`, `online_lr_factor: 0.5`, `online_lr_threshold: 0.05` |
 | RL controls | `rl_alpha: 0.1`, `rl_epsilon: 0.1`, `rl_cap: 0.002`, `rl_gamma: 0.95`, `rl_state_threshold: 0.001` |
-| Fusion | `fusion_loss: mse`, `fusion_epochs: 100`, `fusion_batch_size: 32`, `fusion_patience: 10` |
+| Fusion | `fusion_loss: mae`, `fusion_epochs: 100`, `fusion_batch_size: 32`, `fusion_patience: 10` |
 | Trading | `trading_feature_warmup: 300`, `trading_train_fraction: 0.8`, `rl_episodes: 20`, `rl_fee_bps: 5.0`, `rl_slippage_bps: 2.0`, `rl_funding_bps: 1.0`, `rl_drawdown_limit: 0.1` |
 
 `online_interval: null` selects the automatic interval (incremental: 1 minute; epoch: 5 minutes). `online_days: null` inherits the expert's historical window; an explicit finite window supplies the fallback for all-history experts. `rl_gamma` applies to tabular Q-learning; the forecast bandit remains zero. Fusion epochs, batch size and patience configure the existing historical fusion fitting helper, not fresh live fusion initialization.
@@ -1019,6 +1019,8 @@ Incompatible validation cohorts, invalid or missing required artifacts, and runn
 Stop all training, live and ensemble processes before sifting; there is no global lock shared with training. Back up models before deleting. The standalone utility uses only the Python standard library and does not import framework modules.
 
 ## Latest Version History
+
+- **V12.5** — Execution-ordered Command Builder, standalone diagnostic exclusions, expanded operation controls and corrected canonical fusion-loss reference. CLI diagnostics and learning implementations retained.
 
 - **V12.4** — Added a comparative research framework capability matrix, reference frameworks, related scientific research and comparative research positioning. Documentation-only release; no runtime or configuration changes.
 
