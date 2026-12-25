@@ -5,8 +5,13 @@ from architectures.attention_unified import UnifiedSelfAttention, UnifiedCrossAt
 
 def build_model(n_features, cfg):
 
-    inputs = keras.Input(shape=(n_features,))
-    x = layers.Reshape((n_features, 1))(inputs)
+    n = getattr(cfg, 'lookback', 1)
+    if n == 1:
+        inputs = keras.Input(shape=(n_features,))
+        x = layers.Reshape((n_features, 1))(inputs)
+    else:
+        inputs = keras.Input(shape=(n, n_features))
+        x = inputs
 
     for _ in range(cfg.blocks):
 

@@ -7,6 +7,7 @@ from framework.async_training import TrainingWorker
 import numpy as np
 import pandas as pd
 from framework.rl_agent import Agent, bucket
+from framework.forecast_context import latest, warmup
 from framework.live import candles, append, make_features, reconstruct, ask_analytics, ask_price_api, load_price_apis, fetch_chart_price
 from framework.device import device_call, model_inputs
 from framework.deep_trading_policy import market_rows, input_features
@@ -45,9 +46,9 @@ def reconcile_gap(accounts, pending, last, end, current, settings):
     return rows
 
 
-def completed_frame(end, minutes, fetch=candles, history=1):
+def completed_frame(end, minutes, fetch=candles, history=1, feature_warmup=300):
     # Two full decision bars plus sufficient causal feature warmup.
-    start = end - max((history+1)*minutes, (history-1)*minutes+300)*60
+    start = end - max((history+1)*minutes, (history-1)*minutes+feature_warmup)*60
     chunks = [fetch(s, min(s+998*60, end-60)) for s in range(start,end,999*60)]
     frame = pd.concat(chunks, ignore_index=True)
     if not np.array_equal(frame.Timestamp.to_numpy(), np.arange(start,end,60)):
@@ -62,9 +63,9 @@ def observation(frame, minutes, mode, experts):
     current = float(row.current.iloc[0])
     if mode != 'market':
         for i,e in enumerate(experts):
-            f = make_features(frame.tail(300),e.cfg.feature_set)
+            f = make_features(frame.tail(warmup(e.cfg)),e.cfg.feature_set)
             if list(f.columns)!=e.meta['features']: raise ValueError('Expert feature mismatch')
-            x = ((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
+            x = latest(f,e.cfg,e.meta).astype('float32')
             if not np.isfinite(x).all(): raise ValueError('Invalid expert inputs')
             raw = float(np.asarray(device_call('trading expert inference',e.model,model_inputs(e.model, x[None]),training=False)).reshape(-1)[0])
             pred = float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target))
@@ -158,7 +159,8 @@ def run_online_trading(run,args,experts=(),cfg=None):
         nonlocal agent, pending, count, last
         started=time.monotonic()
         settled=None
-        frame=completed_frame(end,minutes) if n==1 else completed_frame(end,minutes,history=n)
+        feature_warmup=max([300]+[warmup(e.cfg) for e in experts])
+        frame=completed_frame(end,minutes,history=n,feature_warmup=feature_warmup) if feature_warmup>300 else (completed_frame(end,minutes) if n==1 else completed_frame(end,minutes,history=n))
         current,ret,features=observation(frame,minutes,mode,experts)
         if not np.isfinite(features).all(): raise ValueError('Invalid trading features')
         # Fixed causal transform: no fitting on future live observations.

@@ -1,5 +1,6 @@
 """Closed-candle adaptive sessions; original artifacts are read-only."""
 from framework.device import device_call, device_scope, on_device, model_inputs
+from framework.forecast_context import latest, warmup, valid_ends, windows
 import json,time,shutil
 import numpy as np
 import requests
@@ -25,8 +26,8 @@ def samples(frame,e):
     h=e.cfg.horizon; c=frame.Close.to_numpy(); a,b=c[:-h],c[h:]
     y={'absolute':lambda:b,'difference':lambda:b-a,'return':lambda:b/a-1,'log_return':lambda:np.log(b/a)}[e.cfg.target]()
     y=((y-e.scale['center'])/e.scale['scale']).astype('float32')
-    valid=np.isfinite(x[:-h]).all(1)&np.isfinite(y)
-    return x,x[:-h][valid],y[valid],(frame.Timestamp.to_numpy()[h:]+60)[valid]
+    valid=valid_ends(x[:-h],e.cfg)&np.isfinite(y)
+    return x,windows(x,np.flatnonzero(valid),e.cfg),y[valid],(frame.Timestamp.to_numpy()[h:]+60)[valid]
 
 
 CANDLE_GRACE_SECONDS = 5
@@ -64,11 +65,11 @@ def extend(frame,cutoff,fetcher=candles, *, attempts=1, logger=None, sleep=time.
 
 
 def prepare_startup(frame, experts, days, cutoff, fetcher=candles, **retry):
-    frame=extend(frame,cutoff,fetcher,**retry).tail(max(days)*1440+300).reset_index(drop=True)
+    frame=extend(frame,cutoff,fetcher,**retry).tail(max(d*1440+warmup(e.cfg) for d,e in zip(days,experts))).reset_index(drop=True)
     last=int(frame.Timestamp.iloc[-1])+60
     if last!=cutoff+60: raise ValueError('Startup dataset does not end at requested cutoff')
     for e,d in zip(experts,days):
-        _,x,y,t=samples(frame.tail(d*1440+300),e)
+        _,x,y,t=samples(frame.tail(d*1440+warmup(e.cfg)),e)
         if not len(y) or t[-1]!=last: raise ValueError('Latest completed target is not eligible')
     return frame,last
 
@@ -459,14 +460,14 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                             a=float(closes[r['target_utc']]); state['fusion_rows'].append([r['target_utc'],fx(r['prices'],r['current']).tolist(),(a/r['current']-1-fs['target_center'])/fs['target_scale']])
                     state['native_pending']=remaining
                     state['last']=cutoff+60
-                    frame=updated.tail(max(days)*1440+300).reset_index(drop=True)
+                    frame=updated.tail(max(d*1440+warmup(e.cfg) for d,e in zip(days,experts))).reset_index(drop=True)
                     state['fusion_rows']=[r for r in state['fusion_rows'] if r[0]>state['last']-max(days)*86400]
                     if fusion is not None and scope in ('fusion','both') and time.time()<state['last']+60:
                         # Separate closed-candle training forecast; never backfill missed issues.
                         cp=float(frame.Close.iloc[-1]); pp=[]
                         for e in experts:
-                            f=make_features(frame.tail(300),e.cfg.feature_set)
-                            x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
+                            f=make_features(frame.tail(warmup(e.cfg)),e.cfg.feature_set)
+                            x=latest(f,e.cfg,e.meta).astype('float32')
                             raw=float(np.asarray(device_call('online inference', e.model, model_inputs(e.model, x[None,:]),training=False)).reshape(-1)[0])
                             pp.append(float(reconstruct(cp,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))
                         if np.isfinite(pp).all() and min(pp)>0:
@@ -474,7 +475,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 if not failed and worker.job is None and state['last']-state['epoch']>=interval*60:
                     st=copy.deepcopy(state); batches=[]
                     for i,e in enumerate(experts):
-                        _,x,y,t=samples(frame.tail(days[i]*1440+300),e)
+                        _,x,y,t=samples(frame.tail(days[i]*1440+warmup(e.cfg)),e)
                         mask=(t>state['trained'][i]) if mode=='incremental' else (t>state['last']-days[i]*86400+60*e.cfg.horizon)
                         batches.append((x[mask],y[mask])); st['trained'][i]=int(t[-1]) if len(t) else state['trained'][i]
                     rows=[(r[1],r[2]) for r in state['fusion_rows'] if mode=='epoch' or r[0]>state['fusion_trained']]
@@ -492,7 +493,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                             st['forecast_rl']=copy.deepcopy(forecast_rl.agent.dump()); st['control_rl']=copy.deepcopy(control_rl.dump())
                         submitted_at=time.monotonic()
                         worker.submit(work,batches,rows,frame.copy(),st)
-                live=fetch_developing(session)
+                live=fetch_developing(session,max(warmup(e.cfg) for e in experts)) if any(warmup(e.cfg)>300 for e in experts) else fetch_developing(session)
                 response=session.get(BITSTAMP_TICKER,timeout=8); response.raise_for_status()
                 # Bitstamp ticker serves inference and scoring.
                 current=float(response.json()['last']); issue=int(time.time())
@@ -520,9 +521,9 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
                 state['expert_pending']=remaining
                 prices=[]; max_feature=0.
                 for e in experts:
-                    f=make_features(live,e.cfg.feature_set)
+                    f=make_features(live.tail(warmup(e.cfg)),e.cfg.feature_set)
                     if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch')
-                    x=((f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
+                    x=latest(f,e.cfg,e.meta).astype('float32')
                     if not np.isfinite(x).all(): raise ValueError('Invalid features')
                     max_feature=max(max_feature,float(np.max(np.abs(x))))
                     raw=float(np.asarray(device_call('online inference', e.model, model_inputs(e.model, x[None,:]),training=False)).reshape(-1)[0]); prices.append(float(reconstruct(current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)))

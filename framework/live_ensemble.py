@@ -1,5 +1,6 @@
 """Independent ensemble live research; base checkpoints are read-only."""
 from framework.device import device_call, device_scope, on_device, model_inputs
+from framework.forecast_context import input_shape, latest, warmup
 import json
 import sys
 from pathlib import Path
@@ -30,13 +31,14 @@ def discover_experts(root, *, offline_only=False):
             cfg=SimpleNamespace(**read(folder/'config.json'))
             meta=read(folder/'preprocessing.json'); scale=read(folder/'target_scaling.json')
             if cfg.horizon<1 or any(meta[k]!=getattr(cfg,k) for k in ('target','normalization','horizon')) or scale['target']!=cfg.target: raise ValueError('metadata mismatch')
+            if meta.get('lookback',1)!=getattr(cfg,'lookback',1): raise ValueError('lookback metadata mismatch')
             n=len(meta['features']); center=np.asarray(meta['center']); width=np.asarray(meta['scale'])
             if not n or center.shape!=(n,) or width.shape!=(n,) or not np.isfinite(center).all() or not np.isfinite(width).all() or np.any(width<=0) or not np.isfinite([scale['center'],scale['scale']]).all() or scale['scale']<=0: raise ValueError('invalid scaling')
             manifest=folder/'model_manifest.json'
             if manifest.exists() and any(digest(folder/k)!=v for k,v in read(manifest)['sha256'].items()): raise ValueError('manifest mismatch')
             get_builder(cfg.model)
             model=keras.models.load_model(path,compile=False)
-            if model.input_shape[-1]!=n or len(model.input_shape)!=2: raise ValueError('input mismatch')
+            if tuple(model.input_shape[1:])!=input_shape(n,cfg): raise ValueError('input mismatch')
             identity=dict(id=folder.name,horizon=cfg.horizon,model=digest(path),preprocessing=digest(folder/'preprocessing.json'),scaling=digest(folder/'target_scaling.json'))
             experts.append(SimpleNamespace(id=folder.name,label=getattr(cfg,'exp_name',None) or folder.name,cfg=cfg,meta=meta,scale=scale,model=model,identity=identity))
         except Exception as exc: print(f'Skipping {folder.name}: {exc}',file=sys.stderr)
@@ -174,10 +176,11 @@ class EnsembleEngine:
         if issue<=self.last: return None
         current=float(frame.Close.iloc[-1]); prices=[]; cache={}; max_feature=0.
         for e in self.experts:
-            if e.cfg.feature_set not in cache: cache[e.cfg.feature_set]=make_features(frame,e.cfg.feature_set)
-            f=cache[e.cfg.feature_set]
+            key=(e.cfg.feature_set,warmup(e.cfg))
+            if key not in cache: cache[key]=make_features(frame.tail(key[1]),e.cfg.feature_set)
+            f=cache[key]
             if list(f.columns)!=e.meta['features']: raise ValueError('Feature mismatch: '+e.id)
-            x=(f.iloc[-1].to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])
+            x=latest(f,e.cfg,e.meta)
             if not np.isfinite(x).all(): raise ValueError('Invalid features: '+e.id)
             max_feature=max(max_feature,float(np.max(abs(x))))
             raw=float(np.asarray(device_call('forecast inference', e.model, model_inputs(e.model, x.astype('float32')[None,:]), training=False)).reshape(-1)[0])
@@ -324,7 +327,7 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
             if fig is not None and not plt.fignum_exists(fig.number):
                 fig = axes = None
             try:
-                frame=fetch_developing(session)
+                frame=fetch_developing(session, max(warmup(e.cfg) for e in experts)) if any(warmup(e.cfg)>300 for e in experts) else fetch_developing(session)
                 # Current price from the same exchange, sampled independently of OHLC refresh.
                 response=session.get('https://www.bitstamp.net/api/v2/ticker/btcusd/',timeout=8); response.raise_for_status()
                 price=float(response.json()['last']); issue=int(time.time())

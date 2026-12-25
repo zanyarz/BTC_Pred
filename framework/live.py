@@ -10,6 +10,7 @@ from collections import deque
 import numpy as np
 import pandas as pd
 from framework.features import make_features
+from framework.forecast_context import latest, warmup
 from framework.dataset import reconstruct
 from framework.data_updater import fetch
 from framework.data_loader import COLUMNS
@@ -41,7 +42,7 @@ class Engine:
         inference_start=time.time()
         f=make_features(frame,self.cfg.feature_set)
         if list(f.columns)!=self.meta['features']: raise ValueError('Feature mismatch')
-        x=(f.iloc[-1].to_numpy()-self.meta['center'])/np.asarray(self.meta['scale'])
+        x=latest(f,self.cfg,self.meta)
         if not np.isfinite(x).all(): raise ValueError('Invalid live features')
         c=float(frame.Close.iloc[-1])
         model_start=time.time()
@@ -205,7 +206,7 @@ def run_live_completed(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=Tru
     initial=count
     analytics = ask_analytics(plot)
     fig = axes = None
-    run.save('live_config.json',dict(window=window,minimum=minimum,poll=poll,source='Bitstamp BTC/USD',warmup_candles=300,plot=plot,analytics=analytics,limit=limit,previous_session=previous))
+    run.save('live_config.json',dict(window=window,minimum=minimum,poll=poll,source='Bitstamp BTC/USD',warmup_candles=warmup(cfg),plot=plot,analytics=analytics,limit=limit,previous_session=previous))
     def checkpoint():
         run.save('live_state.json',snapshot(engine,scored,count,total,sums,identity))
         run.save('live_summary.json',dict(issued=count,matured=total,pending=len(engine.pending),mae=dict(zip(('raw','bias','affine','persistence'),(sums/total).tolist())) if total else None,recent_diagnostics=diagnostics(scored),lead_lag=lead_lag(scored)))
@@ -224,7 +225,7 @@ def run_live_completed(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=Tru
                 fig = axes = None
             end=(int(time.time())//60-1)*60
             try:
-                start=end-299*60 if frame is None else int(frame.Timestamp.iloc[-1])+60
+                start=end-(warmup(cfg)-1)*60 if frame is None else int(frame.Timestamp.iloc[-1])+60
                 if engine.pending and min(engine.pending)-60<=end: start=min(start,min(engine.pending)-60)
                 if start<=end:
                     # Recover exact target candles in bounded batches; never issue retrospective forecasts.
@@ -235,7 +236,7 @@ def run_live_completed(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=Tru
                         scored.append(row); total+=1
                         sums+=np.abs(np.array([row[k] for k in ('predicted','bias_corrected','affine_corrected','persistence')])-row['actual'])
                         append(run.path/'live_scores.csv',row)
-                    frame=fresh.tail(300).reset_index(drop=True)
+                    frame=fresh.tail(warmup(cfg)).reset_index(drop=True)
                     checkpoint()
                     row=engine.predict(frame)
                     if row:
@@ -410,13 +411,18 @@ def draw(fig,axes,scored,row,total,sums,pending,frame=None,pending_rows=None):
     fig.suptitle(fig.get_label() or 'BTC/USD — Live forecasts (UTC)'); fig.canvas.draw_idle()
 
 
-def fetch_developing(session):
+def fetch_developing(session, history=300):
     """Fetch current one-minute OHLCV including the unfinished candle."""
-    r=session.get('https://www.bitstamp.net/api/v2/ohlc/btcusd/',params={'step':60,'limit':300,'exclude_current_candle':'false'},timeout=8)
+    r=session.get('https://www.bitstamp.net/api/v2/ohlc/btcusd/',params={'step':60,'limit':min(history,1000),'exclude_current_candle':'false'},timeout=8)
     r.raise_for_status()
     f=pd.DataFrame(r.json()['data']['ohlc']).rename(columns={c.lower():c for c in COLUMNS})[COLUMNS].apply(pd.to_numeric,errors='raise').sort_values('Timestamp').reset_index(drop=True)
     if len(f)<61 or not np.isfinite(f.to_numpy()).all() or not np.all(np.diff(f.Timestamp)==60) or (f[COLUMNS[1:5]]<=0).any().any() or (f.Volume<0).any() or (f.High<f[['Open','Low','Close']].max(axis=1)).any().any() or (f.Low>f[['Open','High','Close']].min(axis=1)).any().any():
         raise ValueError('Invalid developing OHLCV batch')
+    if len(f)<history and history>300:
+        end=int(f.Timestamp.iloc[0])-60
+        start=end-(history-len(f)-1)*60
+        chunks=[candles(s,min(s+998*60,end)) for s in range(start,end+1,999*60)]
+        f=pd.concat([*chunks,f],ignore_index=True)
     return f
 
 
@@ -465,7 +471,7 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
             if fig is not None and not plt.fignum_exists(fig.number):
                 fig = axes = None
             try:
-                frame=fetch_developing(session)
+                frame=fetch_developing(session,warmup(cfg)) if warmup(cfg)>300 else fetch_developing(session)
                 # Current price from the same exchange, sampled independently of OHLC refresh.
                 response=session.get('https://www.bitstamp.net/api/v2/ticker/btcusd/',timeout=8); response.raise_for_status()
                 price=float(response.json()['last']); issue=int(time.time())

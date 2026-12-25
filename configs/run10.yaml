@@ -1,6 +1,7 @@
 data_path: data/btcusd_1-min_data.csv
 historical_days: 7
 horizon: 5
+lookback: 1
 train_fraction: 0.8
 validation_fraction: 0.1
 seed: 42

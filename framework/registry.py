@@ -38,9 +38,11 @@ def discover(root, cfg, resume=False):
                 if set(hashes) != {'latest.keras', 'best.keras', 'training_history.csv'}: continue
                 if any(digest(folder/k) != v for k,v in hashes.items()): continue
             if config['model'] != cfg.model: continue
+            if config.get('lookback',1)!=getattr(cfg,'lookback',1): continue
             if config.get('loss','mse') != cfg.loss: continue
             if any(config[k]!=getattr(cfg,k) for k in KEYS): continue
             meta=read(folder/'preprocessing.json'); scaling=read(folder/'target_scaling.json')
+            if meta.get('lookback',1)!=getattr(cfg,'lookback',1): continue
             n=len(meta['features'])
             if not n or len(meta['center'])!=n or len(meta['scale'])!=n: continue
             if not all(math.isfinite(v) for v in meta['center']+meta['scale']): continue

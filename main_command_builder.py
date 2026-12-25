@@ -1,17 +1,20 @@
 
-"""Standalone BTC OHLCV V11.7 command builder. Generates commands only."""
+"""Standalone BTC OHLCV command and configuration builder."""
 
 import csv
 
 import math
 
 import shlex
+import re
+from dataclasses import asdict
+import yaml
 
 from pathlib import Path
 
 import tkinter as tk
 
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox, simpledialog
 
 from config import ACTIVATIONS, MONITORS, list_configs, load_config, parser_defaults
 
@@ -83,13 +86,48 @@ ONLINE = {'Online individual','Online ensemble'}
 from framework.online_scheduler import DEFAULTS as ONLINE_LR_DEFAULTS, CHOICES as ONLINE_LR_CHOICES, validate as validate_online_lr
 
 DEFAULTS = dict(online_method='incremental',online_scope='interactive',online_learning_rate='0.00001',online_interval='',online_days='',online_resume='',activation_res='relu',train_fraction='0.8',validation_fraction='0.1',ensemble_strategy='interactive',ensemble_models='',ensemble_method='interactive',ensemble_horizon='',heads='12',key_dim='64',blocks='2',ff_dim='128',config='main',loss='mse',checkpoint_monitor='val_mae',early_stopping_monitor='val_mae',lr_monitor='val_mae',optimizer='adam',weight_decay='0.0',clipnorm='0.0',lr_scheduler='none',lr_patience='10',lr_factor='0.5',min_lr='0.000001',warmup_epochs='0',model='attention_residual_unified',activation='gelu',days='365',features='extended_price',normalization='standard',target='absolute',horizon='1',batch_size='100',epochs='200',patience='50',learning_rate='0.001',seed='42',shuffle=True,data='',experiment_dir='',exp_name='',model_id='',live_resume='',calibrate=False,plot=False,calibration_window='60',calibration_minimum='12',no_live_plot=False,live_limit='0',buffer_minutes='10',suite_configs='',suite_features='',suite_normalizations='',suite_seeds='',suite_losses='',suite_calibrate=False,dashboard='',preset='')
+DEFAULTS['lookback'] = '1'
 DEFAULTS['suite_epochs'] = ''
 DEFAULTS.update(rl_config='',rl_trade_minutes='',deep_rl_episodes='',deep_rl_learning_rate='',rl_resume='',rl_episodes='20',rl_alpha='',rl_epsilon='',rl_cap='',rl_fee_bps='',rl_slippage_bps='',rl_funding_bps='',rl_drawdown_limit='')
 DEFAULTS.update({k:str(v) for k,v in ONLINE_LR_DEFAULTS.items()})
 
 
 
+BUILD_ACTIONS = {'Train one model', 'Interactive training', 'Prepare data'}
+NEW_PROFILE = 'New...'
+
+
+def config_values(action, v, template):
+    """Overlay only settings exposed for this operation; preserve the template."""
+    from config import Config, CLI_FIELDS
+    if action not in BUILD_ACTIONS:
+        raise ValueError('Configuration creation is unavailable for this operation')
+    build_command(action, dict(v, config='main'))
+    base, raw = load_config(template)
+    values = asdict(base)
+    values['data_path'] = yaml.safe_load(raw).get('data_path', str(base.data_path))
+    keys = {'historical_days','horizon','lookback','feature_set','normalization','target',
+            'model','heads','key_dim','blocks','ff_dim','activation','activation_res',
+            'loss','train_fraction','validation_fraction'}
+    if action in TRAIN:
+        keys |= {'epochs','batch_size','patience','learning_rate','seed','shuffle',
+                 'checkpoint_monitor','early_stopping_monitor','lr_monitor','optimizer',
+                 'weight_decay','clipnorm','lr_scheduler','lr_patience','lr_factor','min_lr','warmup_epochs'}
+    for k in keys:
+        value = v[CLI_FIELDS.get(k,k)]
+        if k == 'historical_days': values[k] = int(value) or None
+        else: values[k] = type(getattr(base,k))(value)
+    if v['data'].strip(): values['data_path'] = v['data'].strip()
+    elif base.data_path != Config().data_path: values['data_path'] = str(Config().data_path.relative_to(ROOT))
+    if values['lookback'] < 1: raise ValueError('Lookback must be positive')
+    Config(**dict(values, data_path=Path(values['data_path']))).validate_fresh_training()
+    return values
+
+
 def build_command(action, v):
+
+    if v.get('config') == NEW_PROFILE:
+        raise ValueError('Build the new configuration before copying a command')
 
     def integer(k, minimum=0):
 
@@ -456,11 +494,12 @@ class Builder:
 
         ttk.Label(outer,text='Command builder',font=('TkDefaultFont',22,'bold')).pack(anchor='w')
 
-        ttk.Label(outer,text='Configure an application, then copy its command. Nothing is executed.').pack(anchor='w',pady=(4,12))
+        ttk.Label(outer,text='Configure an application, build a YAML profile, or copy its command. Nothing is executed.').pack(anchor='w',pady=(4,12))
 
         ttk.Combobox(outer,textvariable=self.action,values=list(ACTIONS),state='readonly').pack(fill='x')
 
-        selector=ttk.Combobox(outer,textvariable=self.vars['config'],values=list_configs(),state='readonly')
+        self.template = 'main'
+        selector=self.selector=ttk.Combobox(outer,textvariable=self.vars['config'],values=list_configs(),state='readonly')
 
         selector.pack(fill='x',pady=4)
 
@@ -488,6 +527,8 @@ class Builder:
 
         bar=ttk.Frame(outer); bar.pack(fill='x'); self.copy=ttk.Button(bar,text='Copy command',command=self.copy_command); self.copy.pack(side='right'); ttk.Button(bar,text='Reset settings',command=self.reset).pack(side='left')
 
+        self.build=ttk.Button(bar,text='Build config',command=self.save_profile,state='disabled'); self.build.pack(side='right',padx=6)
+
         self.action.trace_add('write',lambda *_:self.render())
 
         for var in self.vars.values(): var.trace_add('write',lambda *_:self.refresh())
@@ -500,7 +541,11 @@ class Builder:
 
         try:
 
-            cfg,_=load_config(self.vars['config'].get())
+            name=self.vars['config'].get()
+            if name == NEW_PROFILE:
+                self.refresh(); return
+            cfg,_=load_config(name)
+            self.template=name
 
             for k,v in parser_defaults(cfg).items():
 
@@ -543,6 +588,9 @@ class Builder:
         for w in self.form.winfo_children(): w.destroy()
 
         a=self.action.get(); f=self.field
+        self.selector.configure(values=list_configs()+([NEW_PROFILE] if a in BUILD_ACTIONS else []))
+        if a not in BUILD_ACTIONS and self.vars['config'].get()==NEW_PROFILE:
+            self.vars['config'].set(self.template); self.apply_profile()
 
         if a=='Command center preset':
 
@@ -635,6 +683,8 @@ class Builder:
 
                 f('target','Prediction target',('absolute','difference','return','log_return')); f('horizon','Prediction horizon (minutes)',('1','5','10','15','30','60','120','180','240'))
 
+                if a in BUILD_ACTIONS: f('lookback','Lookback (observations; save via Build config)')
+
                 f('model','Architecture name',tuple(sorted(p.stem for p in (ROOT/'architectures').glob('*.py') if not p.name.startswith('_'))))
 
                 for k,l in [('heads','Attention heads'),('key_dim','Key dimension'),('blocks','Attention blocks'),('ff_dim','Feed-forward dimension')]: f(k,l)
@@ -689,8 +739,11 @@ class Builder:
 
         a=self.action.get(); v={k:x.get() for k,x in self.vars.items()}
 
+        self.build.configure(state='normal' if a in BUILD_ACTIONS and v['config']==NEW_PROFILE else 'disabled')
         try:
 
+            if a in BUILD_ACTIONS and v['config']!=NEW_PROFILE and int(v['lookback'])!=load_config(v['config'])[0].lookback:
+                raise ValueError('Lookback is YAML-only. Select New... and Build config to save changes.')
             self.command=build_command(a,v); msg='Ready to copy. Run from BTC_Pred in your activated environment.'
 
             if a=='Multi-config suite': msg=f"{len(v['suite_configs'].split()) * math.prod(max(1,len(v[k].split())) for k in ('suite_features','suite_normalizations','suite_seeds','suite_losses'))} independent models; each YAML retains its settings; top profile selector ignored. "+msg
@@ -725,6 +778,25 @@ class Builder:
         except (ValueError,OSError,KeyError) as e: self.command=''; msg=str(e)
 
         self.output.configure(state='normal'); self.output.delete('1.0','end'); self.output.insert('1.0',self.command); self.output.configure(state='disabled'); self.status.set(msg); self.copy.configure(state='normal' if self.command else 'disabled')
+
+    def save_profile(self):
+        action=self.action.get(); v={k:x.get() for k,x in self.vars.items()}
+        if action not in BUILD_ACTIONS or v['config']!=NEW_PROFILE: return
+        try:
+            values=config_values(action,v,self.template)
+            name=simpledialog.askstring('Build config','Configuration name:',parent=self.root)
+            if name is None: return
+            name=name.strip()
+            if not re.fullmatch(r'[A-Za-z0-9_-]+',name): raise ValueError('Expected a configuration name, not a path')
+            path=ROOT/'configs'/(name+'.yaml')
+            exists=path.exists()
+            if exists and not messagebox.askyesno('Overwrite configuration?',f'Replace {path.name}?',parent=self.root): return
+            with path.open('w' if exists else 'x',encoding='utf-8') as out:
+                yaml.safe_dump(values,out,sort_keys=False)
+            self.vars['config'].set(name); self.apply_profile(); self.render()
+            self.status.set(f'Saved configs/{name}.yaml. Ready to copy command.')
+        except (ValueError,OSError,KeyError) as exc:
+            messagebox.showerror('Build config',str(exc),parent=self.root)
 
     def copy_command(self):
 

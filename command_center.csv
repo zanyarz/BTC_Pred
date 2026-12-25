@@ -203,3 +203,4 @@ number,description,command
 202,Export the exact platform-specific Conda package list.,conda list --explicit > conda-lock-osx-arm64.txt
 203,Display the command center and exit.,python main.py --manual
 204,Dedicated loss regression tests,python -m unittest discover -s test_utils -p test_losses.py -v
+205,Temporal forecasting smoke test using YAML lookback,python main.py --config run17 --train --from-scratch --days 1 --epochs 2 --warmup-epochs 0 --loss mae

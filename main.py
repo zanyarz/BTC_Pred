@@ -617,7 +617,7 @@ if __name__ == '__main__':
     if args.from_scratch or args.resume: args.train=True
     args.prepare = args.prepare or args.train
     def effective_config(args, profile):
-        return Config(heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
+        return Config(lookback=getattr(args,"lookback",profile.lookback), heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
     cfg = effective_config(args, profile)
     if args.suite:
         if not args.suite_configs and not restore_saved_suite:
@@ -712,7 +712,8 @@ if __name__ == '__main__':
         from tensorflow import keras
         model=device_call('model loading', keras.models.load_model, parent/'model.keras')
         meta=read(parent/'preprocessing.json'); scaling=read(parent/'target_scaling.json')
-        if model.input_shape[-1]!=len(meta['features']): raise ValueError('Model input mismatch')
+        from framework.forecast_context import input_shape
+        if tuple(model.input_shape[1:])!=input_shape(len(meta['features']),cfg): raise ValueError('Model input mismatch')
         print(f'Loaded {parent.name}: {model.count_params()} parameters')
         if args.live:
             from framework.experiment import Experiment

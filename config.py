@@ -13,6 +13,7 @@ class Config:
     data_path: Path = ROOT / 'data' / 'btcusd_1-min_data.csv'
     historical_days: int | None = 365
     horizon: int = 1
+    lookback: int = 1
     train_fraction: float = .8
     validation_fraction: float = .1
     seed: int = 42
@@ -68,7 +69,7 @@ class Config:
             raise ValueError('Unsupported checkpoint or early stopping monitor')
         if self.loss not in LOSS_NAMES:
             raise ValueError(f'Unsupported loss: {self.loss}')
-        if any(type(v) is not int or v < 1 for v in (self.heads, self.key_dim, self.blocks, self.ff_dim)):
+        if any(type(v) is not int or v < 1 for v in (self.heads, self.key_dim, self.blocks, self.ff_dim, self.lookback)):
             raise ValueError("Architecture dimensions and blocks must be positive integers")
         if self.optimizer not in ('adam', 'adamw') or self.lr_scheduler not in ('none', 'plateau', 'cosine'):
             raise ValueError('Invalid optimizer or scheduler')

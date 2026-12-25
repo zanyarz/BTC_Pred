@@ -56,7 +56,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
                 raise ValueError('Latest checkpoint has no matching training state')
             legacy = True
             run.logger.warning('LEGACY RESUME: latest checkpoint unavailable; using best epoch and saved LR; callback state unavailable')
-    model = create_model(tr.X.shape[1], cfg) if parent is None else keras.models.load_model(parent/('model.keras' if legacy else 'latest.keras'))
+    model = create_model(tr.X.shape[-1], cfg) if parent is None else keras.models.load_model(parent/('model.keras' if legacy else 'latest.keras'))
     if parent is not None:
         old = read(parent/'config.json')
         for key, default in [('loss','mse'),('optimizer','adam'),('weight_decay',0.0),('clipnorm',0.0), *[(k,getattr(cfg,k)) for k in ('learning_rate','min_lr','warmup_epochs','lr_scheduler','lr_patience','lr_factor','lr_monitor','checkpoint_monitor','early_stopping_monitor','patience','batch_size','shuffle','seed')]]:

@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V11.9
+# BTC OHLCV Research Framework (with Unified Attention) - V12.1
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
@@ -910,3 +910,7 @@ V10.3 standardizes all seven live forecasting modes on in-place recovery: the se
 V10.2 adds single-input container compatibility for direct Keras inference and online training, including saved Functional models. Runtime validation of this fix is pending.
 
 V10.1 is a documentation and command-reference synchronization release for V10.0: five configurable offline/online Double DQN architectures, causal temporal evaluation and updated environment profiles. Stage 1 passed 134 regression tests and Stage 2 passed 12 targeted tests; final full regression, online temporal learning/recovery and non-Mac platform validation remain pending.
+
+**V12.0** — Optional causal forecasting context via YAML `lookback` (default 1). Existing attention architectures retain legacy feature tokens at 1 and use chronological observation tokens above 1. `attention_residual_temporal` uses the v1.2 topology with a trainable residual projection for temporal inputs. Example: `configs/run17.yaml` (60 observations). Forecast horizon remains independent. Validation/test context may use earlier observations; labels remain within their partitions. No new CLI flags. Window arrays and attention memory grow with lookback; begin with short histories. Existing live developing-candle semantics are unchanged.
+
+**V12.1** — Command Builder supports `New...` and **Build config** for fresh training and dataset preparation. YAML profiles inherit the selected template and save exposed configuration settings, including forecasting lookback. Existing profiles require overwrite confirmation. Operation-specific arguments remain in the command; no new CLI flags.
