@@ -4,6 +4,18 @@
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
+## Novel Framework Features
+
+The framework introduces several original research implementations and integrated learning mechanisms:
+
+- **Unified Attention** — shared-projection self-attention and residual cross-attention architectures.
+- **Universal Reinforcement Learning-Rate Scheduler** — a shared RL scheduling mechanism spanning offline supervised learning, continuous online learning, ensemble learning and Deep RL, with independent controllers for applicable neural optimizers.
+- **Generation-aware delayed credit assignment** — reinforcement feedback associated with matured forecasts and their originating model generations.
+- **Adaptive multi-horizon ensembles** — architectural, temporal and hybrid expert combinations with independently adaptable experts and learned fusion.
+- **Recoverable continuous learning** — integrated preservation of neural optimizer states, RL controller states and committed learning generations.
+
+These are original framework implementations and candidate research contributions. Their scientific novelty and comparative effectiveness remain subject to literature review and experimental validation.
+
 ## Framework at a glance
 
 From raw market data to continuously adapting deep learning models — one integrated research pipeline.
@@ -18,7 +30,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
-- **Reinforcement learning (RL)** — bounded forecast refinement, optional reinforcement learning-rate control for offline and online neural optimizers, adaptive ensemble expert selection and experiment-ID recovery.
+- **Reinforcement learning (RL)** — bounded forecast refinement, the Universal Reinforcement Learning-Rate Scheduler for applicable neural optimizers, adaptive ensemble expert selection and experiment-ID recovery.
 - **Classical RL trading** — market-only tabular Q-learning without neural network inputs, with long/short/flat decisions, cost-aware historical and live paper simulation, online updates and benchmark dashboards.
 - **Deep RL trading** — five configurable Double DQN architectures (Dense, LSTM, conventional attention, Unified Attention and residual Unified Attention), each available offline and online, with market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval, configured replay sizing and live online learning.
 - **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and interactive or experiment-ID-based session recovery.
@@ -89,7 +101,7 @@ After cloning the repository, install and activate the appropriate environment (
 | Online training | Incremental updates or rolling-window epoch training |
 | Online learning scopes | Experts, fusion or both, where compatible |
 | Online learning-rate scheduling | Constant, cosine restart, plateau, adaptive and reinforcement |
-| Universal reinforcement LR control | Independent controller state for applicable trainable neural optimizers: offline individual/suite forecasting, online experts, learned fusion, adaptive forecasting and offline/online Deep RL |
+| Universal Reinforcement Learning-Rate Scheduler | Independent controller state for applicable trainable neural optimizers: offline individual/suite forecasting, online experts, learned fusion, adaptive forecasting and offline/online Deep RL |
 | Learned fusion objectives | Nine selectable forecasting losses through YAML `fusion_loss`; mean fusion has no trainable optimizer |
 | RL forecasting | Bounded forecast refinement, adaptive learning-rate control and ensemble expert selection |
 | Classical RL trading | Offline and online market-only tabular Q-learning; discretized completed-bar return and current position; no neural network inputs |
@@ -151,7 +163,7 @@ Implementation coverage and runtime validation are separate: this roadmap descri
 | Capability | Offline | Online |
 |---|:---:|:---:|
 | Automated experiment sifting | ✓ | N/A |
-| Reinforcement learning-rate scheduling (trainable neural optimizers) | ✓ | ✓ |
+| Universal Reinforcement Learning-Rate Scheduler (trainable neural optimizers) | ✓ | ✓ |
 | Individual deep learning | ✓ | ✓ |
 | Deep ensemble learning | ✓ | ✓ |
 | RL-assisted individual forecasting | N/A | ✓ |
@@ -418,7 +430,7 @@ Huber and Cauchy thresholds apply to the model target scale, not USD. Quantile e
 
 Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`; `reinforcement`. Activations: `gelu`, `relu`, `swish`, `leaky_relu`, `elu`, `tanh`, `sigmoid`. Other controls include weight decay, gradient clipping, warmup, early stopping, batch size and seed.
 
-#### Reinforcement learning-rate scheduling
+#### Universal Reinforcement Learning-Rate Scheduler
 
 The controller uses tabular Q-learning to multiply the current optimizer LR by a configurable factor. Built-in factors are `0.25, 0.5, 1/1.2, 1, 1.2, 2, 4`; the current `main.yaml` explicitly uses `0.25, 0.5, 0.8, 1, 1.2, 2, 4`. The controller has independent Q-table, exploration and pending-action state per trainable optimizer. Existing schedulers remain available. Select `reinforcement` through the existing offline `lr_scheduler` or `online_lr_scheduler` setting (or corresponding CLI option). Pure inference and mean fusion have no trainable optimizer. Classical tabular trading uses its own Q-learning step size, not a neural optimizer scheduler.
 
@@ -632,7 +644,7 @@ python main.py --live-rl-recover EXPERIMENT_ID
 python main.py --offline-trading-policy --days 30 --rl-trade-minutes 60 --rl-episodes 20
 ```
 
-The command builder exposes dedicated RL operations and **Command center preset**. Existing CLI settings: `rl_alpha`, `rl_epsilon`, `rl_cap` (fraction of current price, max .02), `rl_trade_minutes`, `rl_episodes`, `rl_fee_bps`, `rl_slippage_bps`, `rl_funding_bps`, `rl_drawdown_limit`. CLI uses hyphens. The forecast agent is a delayed contextual bandit (baseline or bounded +/- correction, plus individual expert selection for ensembles). It logs baseline, action and adjusted prediction in existing forecast/score CSVs. Online controller uses delayed tabular Q updates from the raw forecast error and chooses learning-rate multipliers 1, .5, .25, capped at configured online learning rate. This is an experimental credit assignment approximation, not a proven optimal controller. Online snapshots contain policy and RNG state; crash recovery rolls back to last committed generation, as in existing online mode. Live recovery uses live_state.json. When `reinforcement` is selected, the universal RL scheduler is the sole learning-rate controller and the older adaptive RL multiplier is bypassed. Existing loss configuration remains in effect.
+The command builder exposes dedicated RL operations and **Command center preset**. Existing CLI settings: `rl_alpha`, `rl_epsilon`, `rl_cap` (fraction of current price, max .02), `rl_trade_minutes`, `rl_episodes`, `rl_fee_bps`, `rl_slippage_bps`, `rl_funding_bps`, `rl_drawdown_limit`. CLI uses hyphens. The forecast agent is a delayed contextual bandit (baseline or bounded +/- correction, plus individual expert selection for ensembles). It logs baseline, action and adjusted prediction in existing forecast/score CSVs. Online controller uses delayed tabular Q updates from the raw forecast error and chooses learning-rate multipliers 1, .5, .25, capped at configured online learning rate. This is an experimental credit assignment approximation, not a proven optimal controller. Online snapshots contain policy and RNG state; crash recovery rolls back to last committed generation, as in existing online mode. Live recovery uses live_state.json. When `reinforcement` is selected, the Universal Reinforcement Learning-Rate Scheduler is the sole learning-rate controller and the older adaptive RL multiplier is bypassed. Existing loss configuration remains in effect.
 
 ### 5.2. Classical Q-learning trading
 
@@ -903,7 +915,7 @@ Stop all training, live and ensemble processes before sifting; there is no globa
 ## Latest Version History
 
 - **V12.3** — Consolidated configuration into one canonical general-purpose YAML and five independent Deep RL profiles, execution-ordered settings, independent unit-test fixtures and synchronized documentation. All 175 unit tests and 17 operational smoke-test categories passed on Apple M4.
-- **V12.2** — Universal reinforcement LR scheduling, unified configuration and optimizer checkpoint consistency; 175 unit tests passed on Apple M4.
+- **V12.2** — Universal Reinforcement Learning-Rate Scheduler, unified configuration and optimizer checkpoint consistency; 175 unit tests passed on Apple M4.
 - **V12.1** — Command Builder profile creation from existing templates.
 - **V12.0** — Optional causal forecasting lookback and temporal residual attention architecture.
 - **V11.9** — Interactive offline experiment sifting with five validation ranking criteria.
