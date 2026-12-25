@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention)
+# BTC OHLCV Research Framework (with Unified Attention) — V12.3
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
@@ -9,7 +9,7 @@ An end-to-end deep learning framework for reproducible Bitcoin price forecasting
 From raw market data to continuously adapting deep learning models — one integrated research pipeline.
 
 - **Data acquisition & management** — automated historical dataset download, market data updates, immutable snapshots and dataset provenance.
-- **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations and configurable forecast horizons.
+- **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations, configurable forecast horizons and optional causal temporal lookback.
 - **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
 - **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, offline continual learning on updated snapshots, chronological validation/testing, persistence baselines and forecast calibration.
@@ -19,7 +19,7 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
 - **Adaptive online learning** — incremental or rolling-window epoch training, with independent expert and learned-fusion adaptation and asynchronous model publication.
 - **Reinforcement learning (RL)** — bounded forecast refinement, optional reinforcement learning-rate control for offline and online neural optimizers, adaptive ensemble expert selection and experiment-ID recovery.
-- **Classical RL trading** — tabular Q-learning with long/short/flat decisions, cost-aware historical and live paper simulation, online updates and benchmark dashboards.
+- **Classical RL trading** — market-only tabular Q-learning without neural network inputs, with long/short/flat decisions, cost-aware historical and live paper simulation, online updates and benchmark dashboards.
 - **Deep RL trading** — five configurable Double DQN architectures (Dense, LSTM, conventional attention, Unified Attention and residual Unified Attention), each available offline and online, with market-only/forecast-only/hybrid inputs, frozen forecasting experts, interactive trading interval, configured replay sizing and live online learning.
 - **Checkpointing & recovery** — model registry, optimizer-state preservation, two-generation online checkpoint retention and interactive or experiment-ID-based session recovery.
 - **Compute placement** — shared GPU-first TensorFlow device scopes for model construction, loading, training, evaluation and inference (including fusion, online workers and Deep RL); CPU when no logical GPU is available. Selected device is reported once per operation category per process; TensorFlow may still place unsupported operations on CPU.
@@ -35,12 +35,15 @@ After cloning the repository, install and activate the appropriate environment (
 | 01 | Download initial data | `python data/DL_BTC_Data.py` | — |
 | 01 | Update historical data | `python main.py --update-data` | — |
 | 01 | Inspect and prepare data | `python main.py --days 0`; `python main.py --config main --prepare` | — |
-| 02 | Individual model training | `python main.py --config main --from-scratch` | — |
-| 02 | Automated experiment suites | `python main.py --suite --suite-configs main depth4` | — |
+| 02 | Individual model training | `python main.py --config main --train --from-scratch` | — |
+| 02 | Interactive training | `python main.py --config main --train` | — |
+| 02 | Load a saved model | `python main.py --load --model-id EXPERIMENT_ID` | — |
+| 02 | Automated experiment suites | `python main.py --suite --suite-configs main depth4` (create `depth4` first; see Section 3.3) | — |
 | 02 | Continue individual training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
 | 02 | Continue experiment suites | `python main.py --suite-resume` | — |
 | 02 | Continual learning on updated data | Use `--resume` or `--suite-resume` and confirm the fine-tuning prompt | — |
-| 03 | Evaluate, calibrate and visualize | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` | — |
+| 03 | Validation, calibration and visualization | `python main.py --evaluate validation --model-id EXPERIMENT_ID --calibrate --plot` | — |
+| 03 | Final test evaluation | `python main.py --evaluate test --model-id EXPERIMENT_ID --plot` | — |
 | 03 | Rank and sift offline experiments | `python main.py --sift` | — |
 | 04 | Individual forecasting | `python main.py --live` | `python main.py --live-online` |
 | 04 | RL-assisted individual forecasting | — | `python main.py --live-adaptive` |
@@ -53,6 +56,16 @@ After cloning the repository, install and activate the appropriate environment (
 | 08 | Online neural session recovery | — | `python main.py --live-online-recover` |
 | 08 | RL forecasting and trading recovery | — | `python main.py --live-rl-recover` |
 
+### Configuration and research profiles
+
+- `configs/main.yaml` is the canonical general-purpose configuration, organized in execution order.
+- Create custom forecasting profiles by copying and editing `main.yaml`, or use **New...** and **Build config** in the graphical Command Builder.
+- The five independent Deep RL profiles are located in `configs/deep_rl/`.
+- Ordinary settings resolve CLI > YAML > built-in default.
+- User decisions resolve CLI (where supported) > YAML > interactive selection.
+- Recovery restores saved settings and state rather than requiring a separate configuration profile.
+- The `depth4` suite example below and in Section 3.6 requires a user-created profile; it is not distributed with the framework.
+
 ### Execution options and research capabilities
 
 | Capability | Supported options |
@@ -60,8 +73,14 @@ After cloning the repository, install and activate the appropriate environment (
 | Feature engineering | Basic, relative, extended, relative price and extended price |
 | Normalization | None, standard and robust |
 | Forecast targets | Absolute, difference, return and log return |
+| Forecast horizon | Configurable positive integer in minutes |
+| Forecasting context | YAML `lookback`; feature-token attention at 1, causal chronological observation tokens above 1 for supported architectures |
 | Architecture research | Automatically discovered forecasting architectures and configurable YAML profiles |
 | Loss research | Nine selectable loss functions |
+| Neural optimization | Adam and AdamW, weight decay, gradient clipping, warmup and early stopping |
+| Offline learning-rate scheduling | None, plateau, cosine and reinforcement |
+| Model selection and evaluation | Chronological validation/test, persistence comparison, calibration and forecast diagnostics |
+| Experiment sifting | Price MAE, directional accuracy, balanced directional accuracy, return Pearson correlation and gain against persistence; interactive 25%, 50% or 75% retention |
 | Automated suites | Architecture, feature, normalization, seed and loss combinations |
 | Offline continuation | Individual and suite continuation, with optional fine-tuning on updated data |
 | Model selection | Interactive selection of completed offline models or explicit experiment IDs |
@@ -70,9 +89,11 @@ After cloning the repository, install and activate the appropriate environment (
 | Online training | Incremental updates or rolling-window epoch training |
 | Online learning scopes | Experts, fusion or both, where compatible |
 | Online learning-rate scheduling | Constant, cosine restart, plateau, adaptive and reinforcement |
+| Universal reinforcement LR control | Independent controller state for applicable trainable neural optimizers: offline individual/suite forecasting, online experts, learned fusion, adaptive forecasting and offline/online Deep RL |
+| Learned fusion objectives | Nine selectable forecasting losses through YAML `fusion_loss`; mean fusion has no trainable optimizer |
 | RL forecasting | Bounded forecast refinement, adaptive learning-rate control and ensemble expert selection |
-| Classical RL trading | Tabular Q-learning, offline and online |
-| Deep RL trading | Five configurable Double DQN architectures, offline and online |
+| Classical RL trading | Offline and online market-only tabular Q-learning; discretized completed-bar return and current position; no neural network inputs |
+| Deep RL trading | Five configurable Double DQN architectures, offline and online, with independent neural trading agents and optional frozen forecasting experts |
 | Deep RL inputs | Market only, forecast only, or hybrid |
 | Trading simulation | Flat, long and short positions, transaction costs, funding and drawdown controls |
 | Visualization | Forecast and trading plots, optional analytics where supported, and selectable display-price providers where supported |
@@ -113,7 +134,7 @@ Offline training continuation remains separate from live session recovery.
 
 Stages 01–03 establish the dataset and trained forecasting models. Stages 04–07 are alternative research branches, not mandatory sequential dependencies.
 
-Market-only Deep RL can operate without forecasting experts. Forecast-assisted trading requires compatible trained experts. Suite continuation requires the matching original experiment plan.
+Classical tabular Q-learning uses market observations and current position without neural network inputs in both offline and online trading. Deep RL supports market-only, forecast-only and hybrid inputs. Market-only Deep RL can operate without forecasting experts; forecast-assisted Deep RL requires compatible trained experts, whose weights remain frozen during trading-agent learning. Suite continuation requires the matching original experiment plan.
 
 Use validation for model selection and reserve the test partition for final evaluation. Sifting can permanently delete experiments after confirmation. Trading operations are research simulations, not exchange order execution.
 
@@ -615,7 +636,7 @@ The command builder exposes dedicated RL operations and **Command center preset*
 
 ### 5.2. Classical Q-learning trading
 
-Trading policy uses a separate tabular Q agent with previous completed bar return and current position, actions flat/long/short, fixed 1x exposure, chronological 80/20 train/test split, fixed fee/slippage/funding assumptions and a drawdown stop checked at bar boundaries. It writes trading_policy.json, trading_scores.csv and trading_summary.json with flat/long/short baselines. This is a simplified close-to-close simulation, not a perpetual exchange fill/liquidation model. Funding is a configurable cost proxy, not historical funding. This offline classical policy does not use supervised forecast inputs or support offline trading resume. Separate online trading modes are described below. Offline forecast-agent replay, continuous ensemble weights, PPO/SAC and dedicated RL suites are not implemented. No claim of profitability. Existing live plots display the adjusted prediction; raw baseline is in CSV. Test on Mac before relying on any adaptive mode.
+Trading policy uses a separate tabular Q agent with previous completed bar return and current position, actions flat/long/short, fixed 1x exposure, chronological 80/20 train/test split, fixed fee/slippage/funding assumptions and a drawdown stop checked at bar boundaries. It writes trading_policy.json, trading_scores.csv and trading_summary.json with flat/long/short baselines. This is a simplified close-to-close simulation, not a perpetual exchange fill/liquidation model. Funding is a configurable cost proxy, not historical funding. Neither offline nor online classical tabular Q-learning uses supervised forecast inputs. Both use discretized completed-bar returns and current trading position. Offline classical trading does not support offline trading resume. Separate online trading modes are described below. Offline forecast-agent replay, continuous ensemble weights, PPO/SAC and dedicated RL suites are not implemented. No claim of profitability. Existing live plots display the adjusted prediction; raw baseline is in CSV. Test on Mac before relying on any adaptive mode.
 
 ### 5.3. Learned ensemble fusion loss
 Fresh learned standard, online and RL-adaptive ensemble sessions use `fusion_loss` from the selected forecasting YAML (MSE default). Mean ensembles ignore this setting. The choice is recorded in `fusion_objective.json` and, for online sessions, checkpoint objective metadata. Recovery reuses the saved model and objective without a new loss prompt; legacy online checkpoints default to MSE. Expert objectives are unchanged.
@@ -739,7 +760,7 @@ python main.py --help
 python main_command_builder.py
 ```
 
-V12.2 verification: all 175 unit tests passed on Apple M4 and all 14 operational smoke-test categories were exercised. Extended delayed-feedback learning, online DQN updates and non-Mac validation remain research tasks. Exact RNG recovery is not implemented. No forecasting superiority or trading profitability is claimed.
+V12.3 verification: all 175 unit tests passed on Apple M4 and all 17 operational smoke-test categories passed, including all seven live forecasting modes and all four RL trading modes. The consolidated `main.yaml` was used throughout; multi-profile suite training was exercised before removal of the former `run08` profile. Previously validated recovery mechanisms were not retested for V12.3. Extended delayed-feedback learning, online DQN weight updates and non-Mac validation remain research tasks. Exact RNG recovery is not implemented. No forecasting superiority or trading profitability is claimed.
 
 ## 8. Configuration and command reference
 
@@ -881,7 +902,7 @@ Stop all training, live and ensemble processes before sifting; there is no globa
 
 ## Latest Version History
 
-- **V12.3** — Consolidated configuration templates, execution-ordered YAML settings and synchronized README documentation.
+- **V12.3** — Consolidated configuration into one canonical general-purpose YAML and five independent Deep RL profiles, execution-ordered settings, independent unit-test fixtures and synchronized documentation. All 175 unit tests and 17 operational smoke-test categories passed on Apple M4.
 - **V12.2** — Universal reinforcement LR scheduling, unified configuration and optimizer checkpoint consistency; 175 unit tests passed on Apple M4.
 - **V12.1** — Command Builder profile creation from existing templates.
 - **V12.0** — Optional causal forecasting lookback and temporal residual attention architecture.
