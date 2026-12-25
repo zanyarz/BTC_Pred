@@ -14,6 +14,7 @@ from framework.forecast_context import latest, warmup
 from framework.dataset import reconstruct
 from framework.data_updater import fetch
 from framework.data_loader import COLUMNS
+from framework.registry import read
 
 
 def candles(start,end,fetcher=fetch):
@@ -131,6 +132,14 @@ def ask_analytics(plot):
         return input('Show analytics dashboard alongside the forecast window? [y/N]: ').strip().lower() in ('y', 'yes')
     except EOFError:
         return False
+
+
+def configured_display(cfg, plot, previous=None, previous_analytics=None):
+    providers=load_price_apis()
+    name=previous or getattr(cfg,'live_price_provider','Coinbase')
+    provider=next((p for p in providers if p[0].casefold()==name.casefold()),None)
+    if provider is None: raise ValueError(f'Unknown live_price_provider: {name}')
+    return bool(plot and (getattr(cfg,'analytics_dashboard',False) if previous_analytics is None else previous_analytics)), provider
 
 
 def load_price_apis(path=None):
@@ -439,8 +448,9 @@ def run_live(model,cfg,meta,scaling,run,window,minimum,poll=5,plot=True,limit=0,
         from framework.rl_agent import ForecastPolicy
         policy=ForecastPolicy(**rl_settings,state=recovery.get("rl_agent") if recovery else None)
     initial=count
-    analytics = ask_analytics(plot)
-    provider, provider_url, provider_path = ask_price_api(load_price_apis(), plot, recovery.get('chart_provider', 'Coinbase') if recovery else None)
+    saved_display = read(run.path/'live_config.json') if recovery else {}
+    poll=saved_display.get('poll',getattr(cfg,'live_poll_seconds',poll))
+    analytics, (provider, provider_url, provider_path) = configured_display(cfg,plot,recovery.get('chart_provider') if recovery else None,saved_display.get('analytics'))
     # Never mix observations from different display providers after recovery.
     if recovery and recovery.get('chart_provider', 'Coinbase') != provider:
         observations.clear()

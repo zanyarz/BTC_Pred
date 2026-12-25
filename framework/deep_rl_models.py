@@ -22,6 +22,13 @@ class DeepRLConfig:
     activation: str = 'relu'
     optimizer: str = 'adamw'
     learning_rate: float = 0.0001
+    lr_scheduler: str = 'constant'
+    online_lr_scheduler: str = 'constant'
+    rl_lr_factors: list[float] = field(default_factory=lambda: [0.25, 0.5, 1/1.2, 1., 1.2, 2., 4.])
+    rl_lr_min_ratio: float = 0.1
+    rl_lr_max_ratio: float = 2.0
+    rl_lr_alpha: float = 0.1
+    rl_lr_epsilon: float = 0.1
     weight_decay: float = 0.0001
     clipnorm: float = 1.0
     batch_size: int = 64
@@ -52,6 +59,13 @@ def load_rl_config(name='dqn01', overrides=None):
     if not isinstance(cfg['hidden_dims'],list) or not cfg['hidden_dims'] or any(type(x) is not int or x<1 for x in cfg['hidden_dims']): raise ValueError('Invalid hidden_dims')
     if not all(math.isfinite(cfg[k]) for k in ('gamma','epsilon_start','epsilon_end','learning_rate','weight_decay','clipnorm')) or not 0<=cfg['gamma']<=1 or not 0<=cfg['epsilon_end']<=cfg['epsilon_start']<=1 or cfg['learning_rate']<=0 or min(cfg['weight_decay'],cfg['clipnorm'])<0: raise ValueError('Invalid Deep RL numeric settings')
     if not cfg['batch_size']<=cfg['replay_warmup']<=cfg['replay_capacity']: raise ValueError('Invalid replay sizes')
+    for key in ('lr_scheduler', 'online_lr_scheduler'):
+        if cfg[key] not in ('constant', 'reinforcement'):
+            raise ValueError(f'Invalid Deep RL {key}')
+    from framework.rl_lr_scheduler import ReinforcementLR
+    base = cfg['learning_rate']
+    ReinforcementLR(base, base*cfg['rl_lr_min_ratio'], base*cfg['rl_lr_max_ratio'],
+                    cfg['rl_lr_factors'], cfg['seed'], cfg['rl_lr_alpha'], cfg['rl_lr_epsilon'])
     return cfg
 
 @on_device('Deep RL construction')

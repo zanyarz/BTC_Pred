@@ -37,7 +37,7 @@ def build_model(n_features, cfg):
         )([x, residual])
 
     x = layers.Flatten()(x)
-    x = layers.Dense(1024, activation=cfg.activation)(x)
+    x = layers.Dense(cfg.ff_dim, activation=cfg.activation)(x)
     outputs = layers.Dense(1)(x)
 
     return keras.Model(inputs=inputs, outputs=outputs)

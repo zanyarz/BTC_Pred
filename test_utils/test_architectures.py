@@ -54,7 +54,7 @@ class ArchitectureTests(unittest.TestCase):
                     with tempfile.TemporaryDirectory() as tmp:
                         path = Path(tmp) / 'model.keras'
                         model.save(path)
-                        loaded = tf.keras.models.load_model(path)
+                        loaded = tf.keras.models.load_model(path, compile=False)
                         tf.debugging.assert_near(y, loaded(x))
 
     def test_cross_attention_shapes(self):

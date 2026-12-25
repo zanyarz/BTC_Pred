@@ -6,18 +6,14 @@ from main_command_builder import build_command, DEFAULTS
 
 class RunProfileTests(unittest.TestCase):
     def test_controlled_depth(self):
-        base = load_config('main')[0]
-        for i in range(1,5):
-            cfg = load_config(f'run{i:02}')[0]
-            self.assertEqual(cfg, replace(base, blocks=i))
-            self.assertEqual(cfg.model, 'attention_residual_unified')
-            self.assertEqual(cfg.activation_res, 'relu')
-            v = dict(DEFAULTS, config=f'run{i:02}')
-            for k, value in parser_defaults(cfg).items():
-                if k in v: v[k] = value if isinstance(value,bool) else str(value) if value is not None else ''
-            args = shlex.split(build_command('Train one model',v))
-            for flag, expected in [('--blocks',str(i)),('--activation-res','relu'),('--model',cfg.model)]:
-                self.assertEqual(args[args.index(flag)+1],expected)
+        from pathlib import Path
+        names = sorted(p.stem for p in (Path(__file__).resolve().parents[1]/'configs').glob('run*.yaml'))
+        self.assertEqual(names, ['run08'])
+        cfg = load_config('run08')[0]
+        self.assertEqual((cfg.model,cfg.blocks,cfg.epochs), ('attention_residual_unified_v1_2',4,100))
+        for name in ('main_offline','main_live_online','main_live_ensemble'):
+            profile = load_config(name)[0]
+            self.assertEqual((profile.model,profile.blocks,profile.epochs),(cfg.model,4,100))
     def test_invalid_residual_activation(self):
         with self.assertRaises(ValueError): Config(activation_res='invalid')
     def test_ensemble_command(self):

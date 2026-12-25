@@ -77,6 +77,9 @@ def observation(frame, minutes, mode, experts):
 def run_online_trading(run,args,experts=(),cfg=None):
     from framework.deep_rl_agent import DeepAgent
     from framework.deep_rl_state import lookback, make_state
+    from framework.trading_recovery import NEW_DEFAULTS
+    for key,value in NEW_DEFAULTS.items():
+        if not hasattr(args,key): setattr(args,key,value)
     n=lookback(cfg) if cfg is not None else 1
     minutes=args.rl_trade_minutes
     settings=dict(minutes=minutes,fee_bps=args.rl_fee_bps,slippage_bps=args.rl_slippage_bps,funding_bps=args.rl_funding_bps,drawdown_limit=args.rl_drawdown_limit)
@@ -85,25 +88,25 @@ def run_online_trading(run,args,experts=(),cfg=None):
     if mode!='market' and not experts: raise ValueError('Forecast inputs require experts')
     run.save('online_trading_config.json',dict(settings=settings,mode=mode,deep_config=cfg,experts=[e.identity for e in experts],cold_start=True))
     accounts={k:dict(equity=1.,peak=1.,position=0,done=False) for k in ('rl','flat','long','short')}
-    agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon) if cfg is None else None
+    agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon,gamma=args.rl_gamma) if cfg is None else None
     from framework.trading_recovery import configure, checkpoint, restore
     configure(run,args,"online_classical" if cfg is None else "online_deep",experts,cfg)
     saved=restore(run)
     pending=None; count=0; last=None; chart=None
     if saved is not None:
         accounts=saved["accounts"]; count=saved["count"]; last=saved["last"]; pending=saved["pending"]
-        if cfg is None: agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon,state=saved["agent"])
+        if cfg is None: agent=Agent(3,args.seed,args.rl_alpha,args.rl_epsilon,gamma=args.rl_gamma,state=saved["agent"])
         else:
-            agent=DeepAgent(saved["width"],cfg); restore(run,agent)
+            agent=DeepAgent(saved["width"],cfg,online=True); restore(run,agent)
             if pending is not None: pending[1]=np.asarray(pending[1],dtype=np.float32)
         if accounts["rl"]["done"]: return
     # Start at the next boundary, not a historical close preceding launch.
-    analytics=ask_analytics(not args.no_live_plot)
-    provider=ask_price_api(load_price_apis(), not args.no_live_plot, (saved or {}).get('chart_provider'))
+    from framework.live import configured_display
+    analytics,provider=configured_display(args,not args.no_live_plot,(saved or {}).get('chart_provider'))
     run.logger.info('Actual chart price provider: %s (display only)',provider[0])
     first_end=last+minutes*60 if last is not None else (int(time.time())//(minutes*60)+1)*minutes*60
     # After a missed close, wait for a new decision boundary rather than backdate a trade.
-    if last is not None and int((time.time()-5)//(minutes*60))*minutes*60>first_end:
+    if last is not None and int((time.time()-args.candle_grace_seconds)//(minutes*60))*minutes*60>first_end:
         first_end=(int(time.time())//(minutes*60)+1)*minutes*60
     run.logger.info('Waiting for decision close %s; live monitoring starts now',pd.to_datetime(first_end,unit='s',utc=True))
     deadline=time.monotonic()+args.live_limit*60 if args.live_limit else float('inf')
@@ -159,8 +162,8 @@ def run_online_trading(run,args,experts=(),cfg=None):
         nonlocal agent, pending, count, last
         started=time.monotonic()
         settled=None
-        feature_warmup=max([300]+[warmup(e.cfg) for e in experts])
-        frame=completed_frame(end,minutes,history=n,feature_warmup=feature_warmup) if feature_warmup>300 else (completed_frame(end,minutes) if n==1 else completed_frame(end,minutes,history=n))
+        feature_warmup=max([args.trading_feature_warmup]+[warmup(e.cfg) for e in experts])
+        frame=completed_frame(end,minutes,history=n,feature_warmup=feature_warmup) if feature_warmup!=300 else (completed_frame(end,minutes) if n==1 else completed_frame(end,minutes,history=n))
         current,ret,features=observation(frame,minutes,mode,experts)
         if not np.isfinite(features).all(): raise ValueError('Invalid trading features')
         # Fixed causal transform: no fitting on future live observations.
@@ -174,8 +177,8 @@ def run_online_trading(run,args,experts=(),cfg=None):
             history.append(features)
         def state():
             pos=accounts['rl']['position']
-            return str((bucket(ret),pos)) if cfg is None else make_state(history,pos,cfg)
-        if agent is None: agent=DeepAgent(len(features)+1,cfg)
+            return str((bucket(ret,args.rl_state_threshold),pos)) if cfg is None else make_state(history,pos,cfg)
+        if agent is None: agent=DeepAgent(len(features)+1,cfg,online=True)
         if pending is not None and end>last+minutes*60:
             for row in reconcile_gap(accounts,pending,last,end,current,settings):
                 append(run.path/'trading_gaps.csv',row)
@@ -195,7 +198,12 @@ def run_online_trading(run,args,experts=(),cfg=None):
             done=accounts['rl']['done']; ns=state()
             loss=None
             if cfg is None: agent.update(old_state,actions['rl'],reward,None if done else ns)
-            else: loss=agent.observe(old_state,actions['rl'],reward,ns,done)
+            else:
+                # Reward belongs to the policy before this transition's training.
+                # Adjust LR before the next optimizer update.
+                if agent.updates and len(agent.replay)+1 >= cfg['replay_warmup'] and (agent.steps+1)%cfg['train_interval']==0:
+                    agent.lr_feedback(reward)
+                loss=agent.observe(old_state,actions['rl'],reward,ns,done)
             count+=1
             run.logger.info('Online trading | settled=%d | reward=%.6f | equity=%.6f | updates=%d | loss=%s',count,reward,accounts['rl']['equity'],agent.updates,loss)
             settled=(last,previous,actions.copy(),reward,copy.deepcopy(accounts))
@@ -203,7 +211,7 @@ def run_online_trading(run,args,experts=(),cfg=None):
             if done:
                 checkpoint(run,agent,dict(accounts=accounts,count=count,last=end,pending=None,width=len(features)+1,chart_provider=provider[0]),deep=cfg is not None)
                 return dict(end=end,current=current,settled=settled,actions=None,accounts=copy.deepcopy(accounts),terminal=True,duration=time.monotonic()-started)
-        if int((time.time()-5)//(minutes*60))*minutes*60 != end:
+        if int((time.time()-args.candle_grace_seconds)//(minutes*60))*minutes*60 != end:
             raise RuntimeError('Decision processing crossed the next boundary')
         s=state(); actions={'rl':agent.choose(s)}
         actions.update({k:a for k,a in [('flat',0),('long',1),('short',2)] if not accounts[k]['done']})
@@ -262,12 +270,12 @@ def run_online_trading(run,args,experts=(),cfg=None):
                 except Exception as exc:
                     run.logger.warning('Live chart observation unavailable: %s',exc)
                 if monitor.job is None and time.monotonic()>=next_display and time.monotonic()<deadline:
-                    monitor.submit(spot); next_display=time.monotonic()+5
+                    monitor.submit(spot); next_display=time.monotonic()+args.live_poll_seconds
             if time.monotonic()>=deadline:
                 if worker.job is None:
                     run.logger.info('Live time limit reached'); break
             elif worker.job is None:
-                end=int((time.time()-5)//(minutes*60))*minutes*60
+                end=int((time.time()-args.candle_grace_seconds)//(minutes*60))*minutes*60
                 if end>=first_end and published_last!=end:
                     if published_last is not None and end!=published_last+minutes*60 and not (saved is not None and generation==saved['count']):
                         raise RuntimeError('Missed decision boundary; stopping rather than inventing trades')

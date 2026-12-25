@@ -23,7 +23,8 @@ class ModelSelectionTests(unittest.TestCase):
     def test_noninteractive(self, tty):
         with self.assertRaisesRegex(ValueError, '--model-id'):
             choose_individual(self.experts)
-        self.assertIs(choose_individual(self.experts[:1]), self.experts[0])
+        with self.assertRaisesRegex(ValueError, '--model-id'):
+            choose_individual(self.experts[:1])
 
     def test_empty(self):
         with self.assertRaises(ValueError):

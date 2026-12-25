@@ -13,6 +13,7 @@ from framework.data_selection import latest_dataset, model_dataset
 from config import Config, ACTIVATIONS, MONITORS, load_config, parser_defaults
 from framework.losses import LOSS_NAMES
 from framework.data_loader import load_data, inspect_data
+import math
 
 def show_manual(interactive=False):
     """Display the external command reference without executing commands."""
@@ -141,7 +142,7 @@ if __name__ == '__main__':
     p.add_argument('--rl-alpha', type=float, default=.1)
     p.add_argument('--rl-epsilon', type=float, default=.1)
     p.add_argument('--rl-cap', type=float, default=.002)
-    p.add_argument('--rl-trade-minutes', type=int, default=60)
+    p.add_argument('--rl-trade-minutes', type=int, default=None)
     p.add_argument('--rl-episodes', type=int, default=20)
     p.add_argument('--rl-fee-bps', type=float, default=5.)
     p.add_argument('--rl-slippage-bps', type=float, default=2.)
@@ -184,7 +185,7 @@ if __name__ == '__main__':
     p.add_argument('--optimizer', choices=('adam','adamw'), type=str, default=Config().optimizer)
     p.add_argument('--weight-decay', type=float, default=Config().weight_decay)
     p.add_argument('--clipnorm', type=float, default=Config().clipnorm)
-    p.add_argument('--lr-scheduler', choices=('none','plateau','cosine'), type=str, default=Config().lr_scheduler)
+    p.add_argument('--lr-scheduler', choices=('none','plateau','cosine','reinforcement'), type=str, default=Config().lr_scheduler)
     p.add_argument('--lr-patience', type=int, default=Config().lr_patience)
     p.add_argument('--lr-factor', type=float, default=Config().lr_factor)
     p.add_argument('--min-lr', type=float, default=Config().min_lr)
@@ -263,9 +264,10 @@ if __name__ == '__main__':
     if sum(modes)>1: p.error('Choose one RL operation')
     if any(modes) and any((args.live,args.live_online,args.live_ensemble,args.live_ensemble_online,args.online_resume,args.live_resume,args.train,args.load,args.resume,args.from_scratch,args.evaluate,args.prepare,args.update_data,args.suite,args.plot,args.calibrate)): p.error('RL is a separate operation')
     if any(modes[:3]):
-        args.rl_settings=dict(seed=args.seed,alpha=args.rl_alpha,epsilon=args.rl_epsilon,cap=args.rl_cap)
+        args.rl_settings=dict(seed=args.seed,alpha=args.rl_alpha,epsilon=args.rl_epsilon,cap=args.rl_cap,threshold=args.rl_state_threshold)
+        if args.live_online_adaptive or args.live_ensemble_adaptive: args.rl_settings['control_gamma']=args.rl_gamma
         from framework.rl_agent import ForecastPolicy
-        try: ForecastPolicy(**args.rl_settings)
+        try: ForecastPolicy(**{k:v for k,v in args.rl_settings.items() if k!='control_gamma'})
         except ValueError as exc: p.error(str(exc))
         args.live=args.live_adaptive; args.live_online=args.live_online_adaptive; args.live_ensemble_online=args.live_ensemble_adaptive
     if args.rl_resume:
@@ -289,6 +291,15 @@ if __name__ == '__main__':
         p.error("--suite is a separate operation")
     from framework.experiment_resolver import resolve, restore_online
     explicit = {p._option_string_actions[token.split('=')[0]].dest for token in sys.argv[1:] if token.split('=')[0] in p._option_string_actions}
+    # Profile decisions are scoped to their applicable operations; recovery uses saved IDs.
+    if args.online_resume or args.live_resume:
+        for key in ('model_id','ensemble_models','ensemble_method','ensemble_strategy','online_scope'):
+            if key not in explicit: setattr(args,key,None)
+    elif not (args.live_ensemble or args.live_ensemble_online or args.offline_deep_trading_policy or args.online_deep_trading_policy):
+        for key in ('ensemble_models','ensemble_method','ensemble_strategy'):
+            if key not in explicit: setattr(args,key,None)
+    if not (args.live_ensemble_online or args.online_resume) and 'online_scope' not in explicit: args.online_scope=None
+    if not any((args.live,args.live_online,args.load,args.resume,args.evaluate,args.offline_deep_trading_policy,args.online_deep_trading_policy,args.online_resume,args.live_resume)) and 'model_id' not in explicit: args.model_id=None
     try:
         if args.model_id: args.model_id=resolve(args.experiment_dir,args.model_id,None if args.resume else 'model.keras').name
         if args.ensemble_models: args.ensemble_models=[resolve(args.experiment_dir,i,'model.keras').name for i in args.ensemble_models]
@@ -309,6 +320,12 @@ if __name__ == '__main__':
         except (EOFError, KeyboardInterrupt):
             print()
             sys.exit(0)
+    if any((args.offline_trading_policy,args.online_trading_policy,args.offline_deep_trading_policy,args.online_deep_trading_policy)):
+        if args.rl_trade_minutes is None:
+            if not sys.stdin.isatty(): p.error('Missing required configuration: rl_trade_minutes (YAML or --rl-trade-minutes)')
+            from framework.deep_trading_policy import choose_trading_minutes
+            args.rl_trade_minutes=choose_trading_minutes()
+        if args.rl_trade_minutes < 1: p.error('Trading interval must be positive')
     if args.offline_deep_trading_policy or args.online_deep_trading_policy:
         from framework.deep_rl_models import load_rl_config, CONFIG_DIR
         import sys
@@ -348,7 +365,7 @@ if __name__ == '__main__':
 
                     print('Invalid selection; please try again.')
             else:
-                args.rl_config = profiles[default-1][0]
+                p.error('Missing required configuration: rl_config (YAML or --rl-config)')
 
             print(f'Selected Deep RL configuration: {args.rl_config}')
         from framework.live_ensemble import discover_experts
@@ -356,10 +373,9 @@ if __name__ == '__main__':
         try:
             cfg=load_rl_config(args.rl_config,{k:v for k,v in [('episodes',args.deep_rl_episodes),('learning_rate',args.deep_rl_learning_rate)] if v is not None})
             from framework.deep_trading_policy import choose_input_mode
-            args.deep_input_mode=choose_input_mode() if sys.stdin.isatty() else 'hybrid'
-            if 'rl_trade_minutes' not in explicit:
-                from framework.deep_trading_policy import choose_trading_minutes
-                args.rl_trade_minutes=choose_trading_minutes() if sys.stdin.isatty() else 1
+            if args.deep_input_mode is None:
+                if not sys.stdin.isatty(): raise ValueError('Missing required configuration: deep_input_mode (YAML)')
+                args.deep_input_mode=choose_input_mode()
             if args.rl_trade_minutes < 1: raise ValueError('Trading horizon must be positive')
             if args.deep_input_mode=='market':
                 experts=[]
@@ -367,7 +383,7 @@ if __name__ == '__main__':
             else:
                 experts=discover_experts(args.experiment_dir)
                 ids=args.ensemble_models or ([args.model_id] if args.model_id else None)
-                if ids is None and len(experts)>1:
+                if ids is None:
                     if not sys.stdin.isatty(): raise ValueError('Specify --model-id or --ensemble-models')
                     for i,e in enumerate(experts,1): print(i,e.id)
                     choice=input('Expert numbers (space separated, Enter = all): ').strip()
@@ -380,7 +396,7 @@ if __name__ == '__main__':
                     if len(set(ids))!=len(ids) or any(i not in lookup for i in ids): raise ValueError('Invalid expert IDs')
                     experts=[lookup[i] for i in ids]
                 path=profile.data_path if args.online_deep_trading_policy else Path(__import__('framework.registry',fromlist=['read']).read(resolve(args.experiment_dir,experts[0].id)/'data_source.json')['path'])
-            with Experiment(replace(profile,data_path=path),False,args.experiment_dir,category='trading/deep',exp_name=args.exp_name or ('online_deep_trading_policy' if args.online_deep_trading_policy else 'deep_trading_policy')) as run:
+            with Experiment(replace(profile,data_path=path,rl_trade_minutes=args.rl_trade_minutes),False,args.experiment_dir,category='trading/deep',exp_name=args.exp_name or ('online_deep_trading_policy' if args.online_deep_trading_policy else 'deep_trading_policy')) as run:
                 if args.online_deep_trading_policy:
                     from framework.online_trading_policy import run_online_trading
                     run_online_trading(run,args,experts,cfg)
@@ -390,13 +406,13 @@ if __name__ == '__main__':
         sys.exit(0)
     if args.online_trading_policy:
         from framework.online_trading_policy import run_online_trading
-        with Experiment(profile,False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or "online_trading_policy") as run:
+        with Experiment(replace(profile,rl_trade_minutes=args.rl_trade_minutes),False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or "online_trading_policy") as run:
             run_online_trading(run,args)
         sys.exit(0)
     if args.offline_trading_policy:
         from framework.trading_policy import run_trading_policy
         path=args.data or latest_dataset(Config().data_path)
-        with Experiment(replace(profile,data_path=path,historical_days=args.days or None),False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or 'trading_policy') as run:
+        with Experiment(replace(profile,data_path=path,historical_days=args.days or None,rl_trade_minutes=args.rl_trade_minutes),False,args.experiment_dir,category='trading/classical',exp_name=args.exp_name or 'trading_policy') as run:
             run.fingerprint(); run_trading_policy(load_data(path,args.days or None),run,args)
         sys.exit(0)
     if args.live_online or args.live_ensemble_online:
@@ -421,7 +437,7 @@ if __name__ == '__main__':
             if args.live_ensemble_online:
                 if args.model_id: raise ValueError('Use --ensemble-models')
                 explicit_horizon=args.online_resume or 'horizon' in explicit
-                h,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
+                h,method,strategy,experts=choose_settings(experts,args.horizon,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
                 args.online_scope=choose_scope(method,args.online_scope,sys.stdin.isatty() and not args.online_resume)
                 with Experiment(replace(profile,horizon=h,**options(args)),False,args.experiment_dir,category='ensemble',resume_id=args.online_resume,exp_name=args.exp_name or ('ensemble_adaptive' if args.rl_settings else 'ensemble_online')) as run:
                     run_live_ensemble_online(experts,h,run,args,method,strategy)
@@ -439,8 +455,8 @@ if __name__ == '__main__':
         except (EOFError,KeyboardInterrupt): sys.exit(130)
         sys.exit(0)
     from framework.online_scheduler import DEFAULTS as online_lr_defaults
-    if explicit.intersection(online_lr_defaults): p.error('Online LR options require online mode')
-    if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or args.online_learning_rate!=1e-5: p.error('Online options require online mode')
+    if explicit.intersection(online_lr_defaults) and not args.live_ensemble: p.error('Online LR options require online mode or learned live ensemble')
+    if args.online_scope or args.online_days is not None or args.online_resume or args.online_interval is not None or args.online_method!='incremental' or (args.online_learning_rate!=1e-5 and not args.live_ensemble): p.error('Online options require online mode')
     if args.live_resume and not args.rl_settings:
         from framework.registry import read
         folder=resolve(args.experiment_dir,args.live_resume)
@@ -468,9 +484,14 @@ if __name__ == '__main__':
         try:
             experts=discover_experts(args.experiment_dir)
             explicit_horizon=any(a=="--horizon" or a.startswith("--horizon=") for a in sys.argv[1:])
-            horizon,method,strategy,experts=choose_settings(experts,args.horizon if explicit_horizon else None,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
+            horizon,method,strategy,experts=choose_settings(experts,args.horizon,args.ensemble_method,profile.horizon,args.ensemble_strategy,args.ensemble_models)
+            from framework.online_scheduler import options, validate
+            policy=options(args); validate(policy)
+            if method=='mean' and (explicit.intersection(online_lr_defaults) or 'online_learning_rate' in explicit): raise ValueError('Mean fusion has no optimizer')
+            if not math.isfinite(args.online_learning_rate) or args.online_learning_rate<=0: raise ValueError('Invalid fusion LR')
+            profile=replace(profile,**policy)
             with Experiment(replace(profile,horizon=horizon),False,args.experiment_dir,category='ensemble',exp_name=args.exp_name or "ensemble") as run:
-                run_live_ensemble(experts,replace(profile,horizon=horizon),run,args.calibration_window,args.calibration_minimum,method,args.experiment_dir,plot=not args.no_live_plot,limit=args.live_limit,strategy=strategy)
+                run_live_ensemble(experts,replace(profile,horizon=horizon),run,args.calibration_window,args.calibration_minimum,method,args.experiment_dir,plot=not args.no_live_plot,limit=args.live_limit,strategy=strategy,lr_base=args.online_learning_rate if (profile.online_lr_scheduler!='constant' or 'online_learning_rate' in explicit) else None)
         except ValueError as exc: p.error(str(exc))
         except (EOFError, KeyboardInterrupt): sys.exit(130)
         sys.exit(0)
@@ -617,7 +638,7 @@ if __name__ == '__main__':
     if args.from_scratch or args.resume: args.train=True
     args.prepare = args.prepare or args.train
     def effective_config(args, profile):
-        return Config(lookback=getattr(args,"lookback",profile.lookback), heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, **{k:getattr(profile,k) for k in online_lr_defaults})
+        return replace(profile,lookback=getattr(args,"lookback",profile.lookback), heads=args.heads, key_dim=args.key_dim, blocks=args.blocks, ff_dim=args.ff_dim, train_fraction=args.train_fraction, validation_fraction=args.validation_fraction, data_path=args.data, historical_days=args.days or None, feature_set=args.features, target=args.target, normalization=args.normalization, horizon=args.horizon, epochs=args.epochs, batch_size=args.batch_size, patience=args.patience, checkpoint_monitor=args.checkpoint_monitor, early_stopping_monitor=args.early_stopping_monitor, lr_monitor=args.lr_monitor, learning_rate=args.learning_rate, seed=args.seed, shuffle=args.shuffle, activation=args.activation, activation_res=args.activation_res, model=args.model, loss=args.loss, optimizer=args.optimizer, weight_decay=args.weight_decay, clipnorm=args.clipnorm, lr_scheduler=args.lr_scheduler, lr_patience=args.lr_patience, lr_factor=args.lr_factor, min_lr=args.min_lr, warmup_epochs=args.warmup_epochs, rl_lr_factors=profile.rl_lr_factors, rl_lr_max_ratio=profile.rl_lr_max_ratio, rl_lr_alpha=profile.rl_lr_alpha, rl_lr_epsilon=profile.rl_lr_epsilon, **{k:getattr(profile,k) for k in online_lr_defaults})
     cfg = effective_config(args, profile)
     if args.suite:
         if not args.suite_configs and not restore_saved_suite:
@@ -668,6 +689,7 @@ if __name__ == '__main__':
         for field in fields(Config):
             k=field.name; cli=CLI_FIELDS.get(k,k)
             if k=='data_path' or k not in saved: continue
+            if args.live and k in ('live_poll_seconds','analytics_dashboard','live_price_provider','fusion_loss','model_id','ensemble_models','ensemble_strategy','ensemble_method','online_scope','rl_config','deep_input_mode'): continue
             if cli not in explicit: changes[k]=saved[k]
         cfg=replace(cfg,**changes)
     if args.train or args.load or len(sys.argv)==1:

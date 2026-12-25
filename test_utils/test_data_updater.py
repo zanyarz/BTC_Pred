@@ -42,7 +42,7 @@ class UpdateTests(unittest.TestCase):
                 revision.fingerprint()
                 self.assertEqual(revision.cfg, updated)
                 self.assertEqual(json.loads((revision.path/'config.json').read_text())['data_path'], str(updated.data_path))
-                self.assertEqual(json.loads((revision.path/'dataset_update_source.json').read_text())['path'], str(source))
+                self.assertEqual(Path(json.loads((revision.path/'dataset_update_source.json').read_text())['path']).resolve(), source.resolve())
                 self.assertEqual(json.loads((revision.path/'data_source.json').read_text())['path'], str(updated.data_path))
                 self.assertTrue((revision.path/'dataset_update.json').is_file())
             self.assertEqual(sorted(p.name for p in (runs/'offline').iterdir()), [parent.id, revision.id])

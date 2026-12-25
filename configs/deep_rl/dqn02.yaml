@@ -23,3 +23,12 @@ heads: 4
 key_dim: 16
 blocks: 1
 activation_res: relu
+
+# Independent optimizer LR controller (offline / online)
+lr_scheduler: reinforcement
+online_lr_scheduler: reinforcement
+rl_lr_factors: [0.25, 0.5, 0.8333333333333334, 1.0, 1.2, 2.0, 4.0]
+rl_lr_min_ratio: 0.1
+rl_lr_max_ratio: 2.0
+rl_lr_alpha: 0.1
+rl_lr_epsilon: 0.1

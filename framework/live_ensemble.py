@@ -64,7 +64,7 @@ def fit_fusion(root,experts,horizon,run,loss=None):
     from tensorflow import keras
     from framework.offline_fusion import offline_rows
     from framework.losses import get_loss, choose_fusion_loss
-    loss = choose_fusion_loss() if loss is None else loss
+    loss = run.cfg.fusion_loss if loss is None else loss
     objective = get_loss(loss)
     run.save("fusion_objective.json", {"loss": loss})
     run.logger.info("Fusion objective: %s", loss)
@@ -74,7 +74,7 @@ def fit_fusion(root,experts,horizon,run,loss=None):
     keras.utils.set_random_seed(42)
     model=keras.Sequential([keras.layers.Input((x.shape[1],)),keras.layers.Dense(16,activation='elu'),keras.layers.Dense(1)])
     model.compile(optimizer='adam',loss=objective)
-    model.fit((x-center)/scale,(y-yc)/ys,validation_data=((vx-center)/scale,(vy-yc)/ys),epochs=100,batch_size=32,shuffle=False,verbose=0,callbacks=[keras.callbacks.EarlyStopping(patience=10,restore_best_weights=True)])
+    model.fit((x-center)/scale,(y-yc)/ys,validation_data=((vx-center)/scale,(vy-yc)/ys),epochs=run.cfg.fusion_epochs,batch_size=run.cfg.fusion_batch_size,shuffle=False,verbose=0,callbacks=[keras.callbacks.EarlyStopping(patience=run.cfg.fusion_patience,restore_best_weights=True)])
     pred=device_call('forecast inference', model.predict, (vx-center)/scale,verbose=0).reshape(-1)*ys+yc
     run.save('fusion_validation.json',dict(train_rows=len(x),validation_rows=len(vx),mae=float(np.mean(abs(pred-vy)*vc)),persistence_mae=float(np.mean(abs(vy)*vc))))
     model.save(run.path/'fusion.keras'); run.save('fusion_scaling.json',dict(center=center.tolist(),scale=scale.tolist(),target_center=yc,target_scale=ys))
@@ -97,7 +97,7 @@ def load_fusion(folder):
 def initialize_live_fusion(experts, horizon, run, loss=None):
     from tensorflow import keras
     from framework.losses import get_loss, choose_fusion_loss
-    loss = choose_fusion_loss() if loss is None else loss
+    loss = run.cfg.fusion_loss if loss is None else loss
     n = len(experts)
     keras.utils.set_random_seed(42)
     inputs = keras.Input(shape=(n,))
@@ -133,6 +133,28 @@ class LiveTrainableFusion:
         self.yc = scale['target_center']
         self.ys = scale['target_scale']
         self.dirty = False
+        self.lr_policy = None
+        self.lr_state = None
+        self.lr_scores = {}
+
+    def configure_lr(self, policy, settings, base, saved=None):
+        from framework.online_scheduler import initial, validate
+        validate(policy)
+        self.lr_policy = policy
+        self.lr_settings = settings
+        self.lr_base = base
+        self.lr_state = saved['state'] if saved else initial(base)
+        self.lr_scores = saved['scores'] if saved else {}
+        self.lr_totals = saved['totals'] if saved else [0, 0., 0.]
+        if saved and saved['iteration'] != int(self.model.optimizer.iterations.numpy()):
+            raise ValueError('Live fusion scheduler checkpoint mismatch')
+        self.model.optimizer.learning_rate.assign(self.lr_state['lr'])
+
+    def scheduler_snapshot(self):
+        if self.lr_policy is None: return None
+        return dict(policy=self.lr_policy, settings=self.lr_settings, base=self.lr_base,
+                    state=self.lr_state, scores=self.lr_scores, totals=self.lr_totals,
+                    iteration=int(self.model.optimizer.iterations.numpy()))
 
     def inputs(self, prices, current):
         return ((fusion_inputs(prices,current)-self.center)/self.width).astype('float32')[None,:]
@@ -145,6 +167,21 @@ class LiveTrainableFusion:
     def learn(self, row, actual):
         x = model_inputs(self.model, self.inputs(json.loads(row['expert_prices']), row['current']))
         y = np.asarray([[(actual/row['current']-1-self.yc)/self.ys]], dtype='float32')
+        if self.lr_policy is not None:
+            from framework.online_scheduler import observe, advance, reinforcement_advance
+            generation = int(self.model.optimizer.iterations.numpy())
+            observe(self.lr_totals, row['predicted'], actual, row['current'])
+            if self.lr_policy['online_lr_scheduler'] == 'reinforcement':
+                if 'fusion_generation' in row:
+                    bucket = self.lr_scores.setdefault(str(row['fusion_generation']), [0, 0., 0.])
+                    observe(bucket, row['predicted'], actual, row['current'])
+                lr = reinforcement_advance(self.lr_state, self.lr_scores, self.lr_base,
+                                           self.lr_policy, self.lr_settings, generation+1)
+                start = self.lr_state.get('rl_start_generation', 0)
+                self.lr_scores = {k:v for k,v in self.lr_scores.items() if int(k)>=start}
+            else:
+                lr = advance(self.lr_state, self.lr_totals, self.lr_base, self.lr_policy)
+            self.model.optimizer.learning_rate.assign(lr)
         device_call('live fusion training', self.model.train_on_batch, x, y)
         self.dirty = True
 
@@ -191,6 +228,8 @@ class EnsembleEngine:
         if not np.isfinite(p) or p<=0: raise ValueError('Invalid ensemble prediction')
         correction=float(np.mean(self.history)) if len(self.history)>=self.minimum else 0.
         row=dict(issue_utc=issue,target_utc=issue+60*self.horizon,current=current,predicted=p,persistence=current,bias_corrected=max(p+correction,1e-6),affine_corrected=p,alpha=1.,bias_return=correction/current,intercept=0.,matured_count=len(self.history),max_abs_normalized_feature=max_feature,bias_correction_usd=correction,expert_prices=json.dumps(prices))
+        if self.fusion is not None and getattr(self.fusion, 'lr_policy', None) is not None:
+            row['fusion_generation'] = int(self.fusion.model.optimizer.iterations.numpy())
         self.pending[row['target_utc']]=row; self.last=issue
         for e,v in zip(self.experts,prices): self.native_pending.append(dict(model_id=e.id,horizon=e.cfg.horizon,issue_utc=issue,target_utc=issue+60*e.cfg.horizon,current=current,predicted=v))
         return row
@@ -244,6 +283,7 @@ def eligible_groups(experts,strategy,horizon):
 
 def choose_settings(experts,horizon,method,default_horizon,strategy=None,model_ids=None):
     interactive=sys.stdin.isatty()
+    if not interactive and (method is None or strategy is None or not model_ids): raise ValueError('Missing required ensemble configuration: provide ensemble_method, ensemble_strategy and ensemble_models in YAML or CLI')
     if method is None: method=(input('Method: 1 Mean, 2 Learned [1]: ').strip() or '1') if interactive else '1'
     method={'1':'mean','2':'learned'}.get(method,method)
     if strategy is None: strategy=(input('Strategy: 1 Architectural, 2 Temporal, 3 Hybrid [1]: ').strip() or '1') if interactive else '1'
@@ -276,7 +316,7 @@ def choose_settings(experts,horizon,method,default_horizon,strategy=None,model_i
     return horizon,method,strategy,sorted(group,key=lambda e:e.id)
 
 
-def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=True,limit=0,strategy="architectural", recovery=None, saved_config=None):
+def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=True,limit=0,strategy="architectural", recovery=None, saved_config=None, lr_base=None):
     """Experimental rolling forecasts from developing OHLCV, causal dollar bias correction."""
     identity=dict(experts=[e.identity for e in experts],horizon=cfg.horizon,method=method,strategy=strategy)
     if recovery is not None and recovery["identity"] != identity: raise ValueError("Ensemble identity mismatch")
@@ -286,8 +326,16 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
         if recovery is not None:
             fusion = recover_live_fusion(run.path)
         else:
-            model, scale = initialize_live_fusion(experts, cfg.horizon, run)
+            model, scale = initialize_live_fusion(experts, cfg.horizon, run, cfg.fusion_loss)
             fusion = LiveTrainableFusion(model, scale)
+        from framework.online_scheduler import options
+        saved_lr = recovery.get('fusion_lr') if recovery else None
+        if saved_lr:
+            fusion.configure_lr(saved_lr['policy'], saved_lr['settings'], saved_lr['base'], saved_lr)
+        elif recovery is None and (cfg.online_lr_scheduler != 'constant' or lr_base is not None):
+            fusion.configure_lr(options(cfg), dict(factors=cfg.rl_lr_factors, seed=cfg.seed,
+                                alpha=cfg.rl_lr_alpha, epsilon=cfg.rl_lr_epsilon),
+                                lr_base if lr_base is not None else 1e-5)
     engine=EnsembleEngine(experts,cfg.horizon,method,window,minimum,fusion)
     scored=deque(maxlen=300); observations=deque(maxlen=300); count=total=expired=0; sums=np.zeros(4)
     if recovery is not None:
@@ -295,13 +343,12 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
         engine.native_pending=recovery["native_pending"]; engine.native_stats=recovery["native_stats"]
         observations.extend(recovery["observations"]); expired=recovery["expired"]
         poll=saved_config["poll"]
-        analytics=ask_analytics(plot)
-        provider,provider_url,provider_path=ask_price_api(
-            load_price_apis(), plot, recovery.get("chart_provider")
-        )
+        from framework.live import configured_display
+        analytics,(provider,provider_url,provider_path)=configured_display(cfg,plot,recovery.get('chart_provider'),saved_config.get('analytics'))
     else:
-        analytics=ask_analytics(plot)
-        provider,provider_url,provider_path=ask_price_api(load_price_apis(),plot)
+        from framework.live import configured_display
+        poll=getattr(cfg,'live_poll_seconds',poll)
+        analytics,(provider,provider_url,provider_path)=configured_display(cfg,plot)
     initial=count
     run.logger.info('Actual chart price provider: %s', provider)
     fig = axes = None
@@ -310,6 +357,7 @@ def run_live_ensemble(experts,cfg,run,window,minimum,method,root,poll=5,plot=Tru
         if fusion is not None: fusion.checkpoint(run.path)
         state=snapshot(engine,scored,count,total,sums,identity)
         state.update(native_pending=engine.native_pending,native_stats=engine.native_stats,live_mode='ensemble_rolling_v1',observations=list(observations),expired=expired,chart_provider=provider)
+        if fusion is not None: state['fusion_lr'] = fusion.scheduler_snapshot()
         run.save('live_state.json',state)
         run.save('expert_summary.json',{k:dict(matured=v[0],mae=v[1]/v[0] if v[0] else None,persistence_mae=v[2]/v[0] if v[0] else None) for k,v in engine.native_stats.items()})
         run.save('live_summary.json',dict(issued=count,matured=total,expired=expired,pending=len(engine.pending),mae=dict(zip(('raw','bias','affine','persistence'),(sums/total).tolist())) if total else None,recent_diagnostics=diagnostics(scored)))

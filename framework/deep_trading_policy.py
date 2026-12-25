@@ -9,12 +9,12 @@ from framework.live import (
     load_price_apis, fetch_chart_price
 )
 
-def decision_rows(joined,minutes):
+def decision_rows(joined,minutes,train_fraction=.8):
     if minutes<1: raise ValueError('Trading interval must be positive')
     rows=joined.sort_index(); rows=rows.loc[rows.index%(60*minutes)==0]
     # Never simulate across missing bars.
     if len(rows)<10 or not np.all(np.diff(rows.index)==60*minutes): raise ValueError('Need contiguous common held-out decision bars; choose compatible experts or smaller interval')
-    cut=int(len(rows)*.8)
+    cut=int(len(rows)*train_fraction)
     if min(cut,len(rows)-cut)<4: raise ValueError('Insufficient held-out decision bars')
     return rows,cut
 
@@ -27,7 +27,7 @@ def choose_input_mode():
 
 def choose_trading_minutes():
     while True:
-        choice=input('Deep RL trading horizon in minutes [1]: ').strip()
+        choice=input('Trading interval in minutes [1]: ').strip()
         try:
             minutes=int(choice or '1')
             if minutes > 0: return minutes
@@ -60,10 +60,8 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
     from framework.deep_rl_state import lookback, make_state
     import requests
 
-    analytics = ask_analytics(True)
-    provider, provider_url, provider_path = ask_price_api(
-        load_price_apis(), True
-    )
+    from framework.live import configured_display
+    analytics,(provider,provider_url,provider_path)=configured_display(run.cfg,True)
 
     minutes=args.rl_trade_minutes
     from framework.data_loader import load_data
@@ -75,7 +73,7 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
         if mode=='hybrid':
             market=market_rows(load_data(path,experts[0].cfg.historical_days),minutes)
             joined=joined.join(market.drop(columns='current'),how='inner')
-    rows,cut=decision_rows(joined,minutes)
+    rows,cut=decision_rows(joined,minutes,args.trading_train_fraction)
     prices=rows.current.to_numpy()
     features=input_features(rows,mode)
     center=features[:cut].mean(0); scale=np.maximum(features[:cut].std(0),1e-8)
@@ -88,8 +86,8 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
         raise ValueError('Insufficient train/test bars for DQN lookback')
     cfg=effective_replay_config(configured_cfg,cut)
     run.logger.info('Deep RL replay: train bars=%d | max transitions/episode=%d | warmup=%d -> %d | batch=%d -> %d',cut,cut-start-1,configured_cfg['replay_warmup'],cfg['replay_warmup'],configured_cfg['batch_size'],cfg['batch_size'])
-    if cfg['replay_warmup'] != configured_cfg['replay_warmup']:
-        run.logger.warning('Short training history: replay sizes reduced; smoke-test results may not be meaningful for research.')
+    if (cut-start-1)*cfg['episodes'] < cfg['replay_warmup']:
+        run.logger.warning('Insufficient maximum replay transitions for configured warmup; replay sizes remain unchanged.')
     agent=DeepAgent(features.shape[1]+1,cfg)
     def state(env,offset):
         end=offset+env.i+1
@@ -101,11 +99,12 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
         while not env.done:
             s=state(env,0); a=agent.choose(s); _,r,done=env.step(a); loss=agent.observe(s,a,r,state(env,0),done); total+=r
             if loss is not None: losses.append(loss)
+        if losses: agent.lr_feedback(total / max(1, env.i-start))
         rewards.append(total); row=dict(episode=episode+1,reward=total,updates=agent.updates,loss=float(np.mean(losses)) if losses else None)
         append(run.path/'deep_rl_training.csv',row); run.logger.info('Deep RL episode: %s',row)
     if not agent.updates: raise ValueError('No DQN updates; increase history or episodes, or reduce replay warmup')
     agent.model.save(run.path/'deep_rl.keras'); agent.target.save(run.path/'deep_rl_target.keras')
-    run.save('deep_rl_state.json',dict(steps=agent.steps,updates=agent.updates,rng=agent.rng.bit_generator.state))
+    run.save('deep_rl_state.json',dict(steps=agent.steps,updates=agent.updates,rng=agent.rng.bit_generator.state,lr_controller=agent.lr_state()))
     np.savez_compressed(run.path/'deep_rl_replay.npz',**dict(zip(('states','actions','rewards','next_states','done'),map(np.asarray,zip(*agent.replay)))))
     results={}; histories={}
     for name,action in [('rl',None),('flat',0),('long',1),('short',2)]:
@@ -117,7 +116,7 @@ def run_deep_trading(root,experts,run,args,cfg,path=None):
         results[name]=dict(return_pct=100*(env.equity-1),max_drawdown_pct=100*dd,bars=env.i)
     run.save('trading_summary.json',results); run.logger.info('Deep RL trading test: %s',results)
     title=f'Offline {mode.title()} Deep RL Trading Policy Analytics - Exp. Name: {run.exp_name or run.id}'
-    subtitle=f'RL profile: {args.rl_config} | {minutes}-minute bars | {cfg["episodes"]} episodes | {len(experts)} frozen experts | 80/20 split\nExperiment ID: {run.id}'
+    subtitle=f'RL profile: {args.rl_config} | {minutes}-minute bars | {cfg["episodes"]} episodes | {len(experts)} frozen experts | {args.trading_train_fraction:.0%} train split\nExperiment ID: {run.id}'
     try:
         with requests.Session() as session:
             spot = float(fetch_chart_price(

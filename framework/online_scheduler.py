@@ -5,7 +5,7 @@ DEFAULTS = dict(online_lr_scheduler='constant', online_lr_cycle=60,
                 online_min_lr_ratio=0.1, online_lr_window=60,
                 online_lr_patience=3, online_lr_factor=0.5,
                 online_lr_threshold=0.05, online_max_lr_ratio=2.0)
-CHOICES = ('constant', 'cosine_restart', 'plateau', 'adaptive')
+CHOICES = ('constant', 'cosine_restart', 'plateau', 'adaptive', 'reinforcement')
 
 def options(args):
     return {k:getattr(args,k,v) for k,v in DEFAULTS.items()}
@@ -48,5 +48,23 @@ def advance(s, totals, base, o):
                     if metric>prev*(1+threshold): s['lr']=min(hi,s['lr']/factor)
                     elif metric<prev*(1-threshold): s['lr']=max(lo,s['lr']*factor)
                 s['previous']=metric
+    s['updates']+=1
+    return s['lr']
+
+
+def reinforcement_advance(s, totals, base, o, settings, generation):
+    """Use only matured scores from forecasts issued under the current action.
+
+    Keep training at the selected LR until enough attributable forecasts mature.
+    The caller owns the per-optimizer score buckets and persists this state.
+    """
+    from framework.rl_lr_scheduler import ReinforcementLR
+    start=s.get('rl_start_generation',0)
+    count,error,baseline=(sum(v[i] for g,v in totals.items() if int(g)>=start) for i in range(3))
+    if count>=o['online_lr_window'] and baseline>0:
+        controller=ReinforcementLR(base,base*o['online_min_lr_ratio'],base*o['online_max_lr_ratio'],settings['factors'],settings['seed'],settings['alpha'],settings['epsilon'],s.get('reinforcement'))
+        s['lr']=controller.step(error/baseline,s['lr'])
+        s['reinforcement']=controller.dump()
+        s['rl_start_generation']=generation
     s['updates']+=1
     return s['lr']
