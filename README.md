@@ -1,12 +1,10 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V12.2
+# BTC OHLCV Research Framework (with Unified Attention)
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
-## V12.2 — Stable Release
-
-V12.2 is the stable release. It introduces optional universal reinforcement learning-rate control and unified configuration. All 14 operational smoke-test categories were exercised successfully on Apple Silicon, and all 175 unit tests passed on Apple M4, including the optimizer checkpoint regression test. Extended live delayed-feedback and online DQN learning experiments remain part of ongoing research. TensorFlow retracing warnings remain a potential performance concern. The existing infographic depicts V12.1.
+## Learning-rate Control and Configuration
 
 ### Reinforcement learning-rate scheduling
 
