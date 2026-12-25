@@ -28,6 +28,17 @@ shuffle: true
 target: absolute
 feature_set: extended_price
 normalization: standard
+loss: mae
+
+# Reinforcement learning and trading
+rl_alpha: 0.1
+rl_epsilon: 0.1
+rl_cap: 0.002
+rl_episodes: 20
+rl_fee_bps: 5.0
+rl_slippage_bps: 2.0
+rl_funding_bps: 1.0
+rl_drawdown_limit: 0.1
 
 # Validation monitoring
 checkpoint_monitor: val_mae
@@ -43,6 +54,12 @@ online_lr_patience: 3
 online_lr_factor: 0.5
 online_lr_threshold: 0.05
 online_max_lr_ratio: 2.0
+
+# Reinforcement LR controller
+rl_lr_factors: [0.25, 0.5, 0.8, 1.0, 1.2, 2.0, 4.0]
+rl_lr_max_ratio: 2.0
+rl_lr_alpha: 0.1
+rl_lr_epsilon: 0.1
 
 # Optional user decisions (uncomment when relevant)
 # model_id: EXPERIMENT_ID

@@ -1,78 +1,166 @@
+
+# ============================================================
+# 01. Data preparation
+# ============================================================
+
 data_path: data/btcusd_1-min_data.csv
 historical_days: 7
 horizon: 5
 lookback: 1
+target: absolute
+feature_set: extended_price
+normalization: standard
 train_fraction: 0.8
 validation_fraction: 0.1
 seed: 42
+
+
+# ============================================================
+# 02. Offline training
+# ============================================================
+
+# Model architecture
+model: attention_residual_unified
 heads: 12
 key_dim: 64
 blocks: 2
 ff_dim: 128
 activation: elu
 activation_res: relu
-model: attention_residual_unified
-learning_rate: 0.001
+
+# Training
+loss: mae
+batch_size: 128
+epochs: 200
+patience: 50
+shuffle: true
+
+# Optimization
 optimizer: adamw
+learning_rate: 0.001
 weight_decay: 0.0001
 clipnorm: 1.0
+
+# Learning rate scheduling
 lr_scheduler: cosine
 lr_patience: 10
 lr_factor: 0.5
 min_lr: 1.0e-06
 warmup_epochs: 5
-batch_size: 128
-epochs: 200
-patience: 50
-shuffle: true
-target: absolute
-feature_set: extended_price
-normalization: standard
+
+# Reinforcement LR controller (shared offline / online)
+rl_lr_factors: [0.25, 0.5, 0.8, 1.0, 1.2, 2.0, 4.0]
+rl_lr_max_ratio: 2.0
+rl_lr_alpha: 0.1
+rl_lr_epsilon: 0.1
 
 # Validation monitoring
 checkpoint_monitor: val_mae
 early_stopping_monitor: val_mae
 lr_monitor: val_mae
 
+# Existing model selection (optional user decision)
+# model_id: EXPERIMENT_ID
+
+
+# ============================================================
+# 03. Evaluation, calibration and visualization
+# ============================================================
+
+calibration_window: 60
+calibration_minimum: 12
+analytics_dashboard: false
+
+
+# ============================================================
+# 04. Individual forecasting and online adaptation
+# ============================================================
+
+# Live forecasting (shared across live operations)
+live_price_provider: Coinbase
+live_poll_seconds: 5
+candle_grace_seconds: 5
+live_limit: 0
+buffer_minutes: 10
+no_live_plot: false
+
+# Online learning
+online_method: incremental
+online_learning_rate: 0.00001
+
+online_interval: null
+# null: automatic interval (incremental: 1 min, epoch: 5 min).
+# Set a positive value to override the interval in minutes.
+
+online_days: null
+# Determines how much historical data is available for online learning.
+# null: inherit the expert's original historical training window.
+# Specify a window in days if the expert was trained on all history.
+
 # Online learning rate scheduling
-online_lr_scheduler: constant
+online_lr_scheduler: reinforcement
 online_lr_cycle: 60
 online_min_lr_ratio: 0.1
+online_lr_max_ratio: 2.0
 online_lr_window: 60
 online_lr_patience: 3
 online_lr_factor: 0.5
 online_lr_threshold: 0.05
-online_max_lr_ratio: 2.0
 
-# Optional user decisions (uncomment when relevant)
-# model_id: EXPERIMENT_ID
+# RL-assisted forecasting (shared RL parameters)
+rl_alpha: 0.1
+rl_epsilon: 0.1
+rl_cap: 0.002
+rl_gamma: 0.95
+rl_state_threshold: 0.001
+
+
+# ============================================================
+# 05. Ensemble forecasting and online adaptation
+# ============================================================
+
+# Ensemble selection (optional user decisions)
 # ensemble_models: [EXPERT_1, EXPERT_2]
 # ensemble_strategy: architectural
 # ensemble_method: mean
-# online_scope: both
-# rl_config: dqn01
-# deep_input_mode: hybrid
-# rl_trade_minutes: 1
 
-# Ordinary operational and learning settings
-fusion_loss: mse
-analytics_dashboard: false
-live_price_provider: Coinbase
-live_poll_seconds: 5
-candle_grace_seconds: 5
-trading_feature_warmup: 300
-trading_train_fraction: 0.8
-rl_gamma: 0.95
-rl_state_threshold: 0.001
+# Learned fusion
+fusion_loss: mae
 fusion_epochs: 100
 fusion_batch_size: 32
 fusion_patience: 10
-online_method: incremental
-online_learning_rate: 0.00001
-online_interval: null
-online_days: null
-calibration_window: 60
-calibration_minimum: 12
-live_limit: 0
-buffer_minutes: 10
-no_live_plot: false
+
+# Ensemble online learning (optional user decision)
+# online_scope: both
+
+
+# ============================================================
+# 06. Classical RL trading
+# ============================================================
+
+# Trading data preparation (shared classical / deep RL)
+trading_feature_warmup: 300
+trading_train_fraction: 0.8
+
+# Trading interval (optional user decision)
+# rl_trade_minutes: 1
+
+# Classical RL training
+rl_episodes: 20
+
+# Trading costs and risk controls (shared classical / deep RL)
+rl_fee_bps: 5.0
+rl_slippage_bps: 2.0
+rl_funding_bps: 1.0
+rl_drawdown_limit: 0.1
+
+
+# ============================================================
+# 07. Deep RL trading
+# ============================================================
+
+# Deep RL architecture and input selection
+# rl_config: dqn01
+# deep_input_mode: hybrid
+
+# Network-specific parameters are defined in configs/deep_rl/.
