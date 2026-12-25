@@ -1,24 +1,24 @@
-# BTC OHLCV Research Framework (with Unified Attention) - V12.2 (development candidate)
+# BTC OHLCV Research Framework (with Unified Attention) - V12.2
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
 An end-to-end deep learning framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
-## V12.2 development candidate — not a stable release
+## V12.2 — Stable Release
 
-V12.1 remains the stable release. This candidate introduces an optional shared reinforcement-learning learning-rate controller. All 14 operational smoke-test categories have been exercised on Apple Silicon; the full 174-test unittest suite passed on Apple M4 before the final optimizer checkpoint correction. Extended live delayed-feedback and online DQN weight-update experiments remain research validation, not completed smoke tests. Fresh online fusion now builds optimizer slots before its initial checkpoint; the added checkpoint regression requires TensorFlow validation. The existing infographic depicts V12.1.
+V12.2 is the stable release. It introduces optional universal reinforcement learning-rate control and unified configuration. All 14 operational smoke-test categories were exercised successfully on Apple Silicon, and all 175 unit tests passed on Apple M4, including the optimizer checkpoint regression test. Extended live delayed-feedback and online DQN learning experiments remain part of ongoing research. TensorFlow retracing warnings remain a potential performance concern. The existing infographic depicts V12.1.
 
 ### Reinforcement learning-rate scheduling
 
 The controller uses tabular Q-learning to multiply the current optimizer LR by a configurable factor. Default factors are `0.25, 0.5, 1/1.2, 1, 1.2, 2, 4`. The controller has independent Q-table, exploration and pending-action state per trainable optimizer. Existing schedulers remain available. Select `reinforcement` through the existing offline `lr_scheduler` or `online_lr_scheduler` setting (or corresponding CLI option). Pure inference and mean fusion have no trainable optimizer. Classical tabular trading uses its own Q-learning step size, not a neural optimizer scheduler.
 
-| Operation | Candidate status |
+| Operation | Implementation status |
 |---|---|
-| Offline individual / suite forecasting | Integrated; runtime validation pending |
-| Online individual / ensemble experts and learned fusion | Integrated; generation-filtered feedback and recovery require runtime validation |
-| Adaptive online forecasting / ensemble | Integrated; existing RL LR multiplier bypassed when reinforcement is selected |
-| Regular live learned fusion | Integrated; runtime validation pending |
-| Offline / online Deep RL trading | Integrated experimentally; runtime and reward attribution validation pending |
+| Offline individual / suite forecasting | Implemented; operational smoke test passed |
+| Online individual / ensemble experts and learned fusion | Implemented; operational and recovery tests passed |
+| Adaptive online forecasting / ensemble | Implemented; existing RL LR multiplier bypassed when reinforcement is selected |
+| Regular live learned fusion | Implemented; operational smoke test passed |
+| Offline / online Deep RL trading | Implemented; operational smoke tests passed |
 
 Forecasting controller YAML fields: `rl_lr_factors`, `rl_lr_max_ratio`, `rl_lr_alpha`, `rl_lr_epsilon`. Offline lower bound uses `min_lr`; online bounds use online LR ratio settings. Offline feedback uses normalized improvement of the configured validation monitor. Online feedback uses generation-filtered matured forecast scores. Deep RL profiles independently select `lr_scheduler` and `online_lr_scheduler`, and expose `rl_lr_min_ratio` as well. Deep RL feedback currently uses a transformed mean trading reward, a noisy training-policy proxy rather than independent policy evaluation. These defaults are experimental, not validated recommendations. The controller's own alpha is fixed/configurable, not controlled by another agent (deferred research).
 
@@ -40,14 +40,13 @@ Forecasting controller YAML fields: `rl_lr_factors`, `rl_lr_max_ratio`, `rl_lr_a
 
 Profiles are standalone YAML files. Only run08 is retained from numbered forecasting profiles. Existing experiment directories and architecture files are not deleted. Commands referencing removed profiles must be updated. The operation-specific profiles do not themselves select the CLI operation.
 
-Example smoke-test commands (runtime verification pending):
+Example smoke-test commands:
 
 ```bash
 python main.py --config main_offline --from-scratch --epochs 3 --warmup-epochs 1 --exp-name rl_lr_smoke
 python main.py --config main_live_online --live-online --online-lr-scheduler reinforcement
 ```
 
-Do not merge this candidate into stable main until integration, recovery, GUI and end-to-end smoke tests are complete.
 
 ## Framework at a glance
 
@@ -461,7 +460,7 @@ Let `e = y_true - y_pred` in the model's target space. For offline forecasting e
 
 Huber and Cauchy thresholds apply to the model target scale, not USD. Quantile estimates an upper conditional quantile rather than a conditional mean. These fixed parameters are experimental, not optimized. Compare all models using common out-of-sample metrics, not raw loss values.
 
-Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`; experimental candidate option: `reinforcement`. Activations: `gelu`, `relu`, `swish`, `leaky_relu`, `elu`, `tanh`, `sigmoid`. Other controls include weight decay, gradient clipping, warmup, early stopping, batch size and seed.
+Optimizers: `adam`, `adamw`. Schedulers: `none`, `plateau`, `cosine`; `reinforcement`. Activations: `gelu`, `relu`, `swish`, `leaky_relu`, `elu`, `tanh`, `sigmoid`. Other controls include weight decay, gradient clipping, warmup, early stopping, batch size and seed.
 
 ### 3.6. Automated experiment suites
 
@@ -960,7 +959,7 @@ V10.1 is a documentation and command-reference synchronization release for V10.0
 
 **V12.1** — Command Builder supports `New...` and **Build config** for fresh training and dataset preparation. YAML profiles inherit the selected template and save exposed configuration settings, including forecasting lookback. Existing profiles require overwrite confirmation. Operation-specific arguments remain in the command; no new CLI flags.
 
-**V12.2 development candidate** — See the candidate status and configuration reference at the top of this document. Not a stable release.
+**V12.2** — Universal reinforcement learning-rate control, unified configuration, operation-specific YAML profiles and improved optimizer checkpoint consistency. All 175 unit tests passed on Apple M4.
 
 
 ### V12.2 configuration consistency
