@@ -54,9 +54,8 @@ def build_model(n_features, cfg):
             cfg.activation_res
         )(x + x1)
 
-        x = shared_self(residual)
-
         x = shared_cross([x1, residual])
+        x = shared_cross([x, residual])
 
     x = layers.Flatten()(x)
     x = layers.Dense(

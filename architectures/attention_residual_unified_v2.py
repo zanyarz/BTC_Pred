@@ -36,25 +36,25 @@ def build_model(n_features, cfg):
         key_dim=cfg.key_dim
     )
 
-    shared_cross = UnifiedCrossAttention(
-        num_heads=cfg.heads,
-        key_dim=cfg.key_dim
-    )
+    #shared_cross = UnifiedCrossAttention(
+    #    num_heads=cfg.heads,
+    #    key_dim=cfg.key_dim
+    #)
 
     for i in range(cfg.blocks):
 
         if i == 0:
             x = input_dense(x)
+            x1 = input_dense(x1)
         else:
             x = shared_dense(x + x1)
+            x1 = shared_dense(x + x1)
 
         residual = layers.Activation(
             cfg.activation_res
         )(x + x1)
 
         x = shared_self(residual)
-
-        x = shared_cross([x, residual])
 
     x = layers.Flatten()(x)
     x = layers.Dense(
