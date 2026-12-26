@@ -156,7 +156,7 @@ After cloning the repository, install and activate the appropriate environment (
 | 02 | Individual model training | `python main.py --config main --train --from-scratch` | — |
 | 02 | Interactive training | `python main.py --config main --train` | — |
 | 02 | Load a saved model | `python main.py --load --model-id EXPERIMENT_ID` | — |
-| 02 | Automated experiment suites | `python main.py --suite --suite-configs main depth4` (create `depth4` first; see Section 3.3) | — |
+| 02 | Automated experiment suites | `python main.py --suite --suite-configs attention_residual_unified_v1 attention_residual_unified_v2 attention_residual_unified_v3 attention_residual_unified_v4` | — |
 | 02 | Continue individual training | `python main.py --resume --model-id EXPERIMENT_ID` | — |
 | 02 | Continue experiment suites | `python main.py --suite-resume` | — |
 | 02 | Continual learning on updated data | Use `--resume` or `--suite-resume` and confirm the fine-tuning prompt | — |
@@ -177,12 +177,12 @@ After cloning the repository, install and activate the appropriate environment (
 ### Configuration and research profiles
 
 - `configs/main.yaml` is the canonical general-purpose configuration, organized in execution order.
-- Create custom forecasting profiles by copying and editing `main.yaml`, or use **New...** and **Build config** in the graphical Command Builder.
+- Create forecasting profiles using `extends: main` and specify only the desired overrides. Standalone YAML profiles and the graphical Command Builder remain available.
 - The five independent Deep RL profiles are located in `configs/deep_rl/`.
-- Ordinary settings resolve CLI > YAML > built-in default.
+- Ordinary settings resolve CLI > selected YAML overrides > inherited YAML settings > built-in default.
 - User decisions resolve CLI (where supported) > YAML > interactive selection.
 - Recovery restores saved settings and state rather than requiring a separate configuration profile.
-- The `depth4` suite example below and in Section 3.6 requires a user-created profile; it is not distributed with the framework.
+- Architecture-specific forecasting profiles support controlled multi-architecture experiment suites.
 
 ### Execution options and research capabilities
 
@@ -447,7 +447,23 @@ Normalization is fitted on training data. Completed candle timestamps and target
 
 ### 3.2. Develop architectures
 
-Add a public Python module to `architectures/` with a valid identifier as its filename (underscores, not dots). Discovery is automatic. Existing examples include `attention`, `attention_unified`, `attention_residual_unified` and its `_v1_2`, `_v1_3`, `_v1_4` variants.
+Add a public Python module to `architectures/` with a valid identifier as its filename (underscores, not dots). Discovery is automatic. The current attention architecture catalog includes:
+
+- `attention`
+- `attention_residual_unified_v1`
+- `attention_residual_unified_v2`
+- `attention_residual_unified_v3`
+- `attention_residual_unified_v4`
+- `attention_unified`
+
+| Residual Unified Attention | Order | Parameters |
+|---|---|---|
+| V1 | Self then Cross | Independent |
+| V2 | Cross then Self | Independent |
+| V3 | Self then Cross | Shared |
+| V4 | Cross then Self | Shared |
+
+V3 and V4 reuse attention parameters across depth.
 
 The required interface returns an **uncompiled** Keras model with a scalar regression output. The framework compiles it with the configured optimizer and loss.
 
@@ -475,14 +491,36 @@ python main.py --config main --model my_architecture --from-scratch --exp-name c
 
 `configs/main.yaml` is the canonical general-purpose forecasting and operational configuration. Its sections follow the Framework Execution Roadmap: data preparation, offline training, evaluation and calibration, individual forecasting and online adaptation, ensemble forecasting, classical RL trading and Deep RL trading. Shared settings appear once at their first relevant stage. Recovery uses saved session state rather than a separate profile.
 
-Create custom profiles by copying `main.yaml`, editing the desired settings and saving under a distinct name in `configs/`. For example, `cp configs/main.yaml configs/depth4.yaml`, then set `blocks: 4` in the copy. Select it with `--config depth4` (profile name, not a path). Profiles are standalone; the CLI operation selects the workflow. The Command Builder also supports **New...** and **Build config** for fresh and interactive training, using the selected template and preserving YAML-only settings.
+Forecasting profiles can inherit the canonical configuration
+using `extends: main`, overriding only the desired settings.
+
+For example, `configs/attention_residual_unified_v1.yaml`:
+
+```yaml
+extends: main
+model: attention_residual_unified_v1
+```
+
+Select the profile by name:
+
+```bash
+python main.py --config attention_residual_unified_v1 --train --from-scratch
+```
+
+Standalone profiles remain supported. Multi-level inheritance
+is supported, with missing parents and circular inheritance
+detected by the configuration loader.
+
+The graphical Command Builder also supports **New...** and
+**Build config** for fresh and interactive training.
 
 | Configuration | Purpose |
 |---|---|
 | `configs/main.yaml` | Canonical general-purpose template |
+| `configs/*.yaml` | Forecasting profiles with optional YAML inheritance |
 | `configs/deep_rl/dqn01.yaml` through `dqn05.yaml` | Independent Double DQN network profiles |
 
-Ordinary parameters resolve CLI > YAML > built-in default. User decisions resolve CLI (where supported) > YAML > interactive selection; missing required decisions in noninteractive execution are errors. Recovery uses saved decisions and state. Optional decisions are commented in the canonical template; uncomment only when relevant: `model_id`, `ensemble_models`, `ensemble_strategy`, `ensemble_method`, `online_scope` (learned online ensembles), `rl_config`, `deep_input_mode` (`market`, `forecast`, `hybrid`), `rl_trade_minutes`. Set YAML-only values in the profile itself.
+Ordinary parameters resolve CLI > selected YAML overrides > inherited YAML settings > built-in default. User decisions resolve CLI (where supported) > YAML > interactive selection; missing required decisions in noninteractive execution are errors. Recovery uses saved decisions and state. Optional decisions are commented in the canonical template; uncomment only when relevant: `model_id`, `ensemble_models`, `ensemble_strategy`, `ensemble_method`, `online_scope` (learned online ensembles), `rl_config`, `deep_input_mode` (`market`, `forecast`, `hybrid`), `rl_trade_minutes`. Set YAML-only values in the profile itself.
 
 Example scheduler smoke tests:
 
@@ -555,10 +593,10 @@ Forecasting controller YAML fields: `rl_lr_factors`, `rl_lr_max_ratio`, `rl_lr_a
 Compare multiple YAML profiles with a fixed loss in one suite:
 
 ```bash
-python main.py --suite --suite-configs main depth4 --suite-losses mae --exp-name depth_mae
+python main.py --suite --suite-configs attention_residual_unified_v1 attention_residual_unified_v2 attention_residual_unified_v3 attention_residual_unified_v4 --suite-losses mae --exp-name architecture_study
 ```
 
-After creating the `depth4` profile as described in Section 3.3, this trains two fresh models and produces one validation ranking. Each profile retains its own architecture and training settings; explicit CLI overrides apply to every profile. Omitted grid dimensions inherit each profile individually. Duplicate profile names are deduplicated by the CLI. Do not combine `--config` with `--suite-configs`. Profiles must share the pinned dataset, historical window, horizon and split fractions; the existing validation sample/baseline comparison guard remains active. The plan records effective settings per profile, and results and plot labels identify the profile. In the graphical Command Builder, select **Multi-config suite** and enter space-separated YAML names; the top single-profile selector is ignored in this mode. Existing single-profile suites are unchanged in usage.
+This trains four fresh models using the selected architecture profiles and produces one validation ranking. Each profile retains its own architecture and training settings; explicit CLI overrides apply to every profile. Omitted grid dimensions inherit each profile individually. Duplicate profile names are deduplicated by the CLI. Do not combine `--config` with `--suite-configs`. Profiles must share the pinned dataset, historical window, horizon and split fractions; the existing validation sample/baseline comparison guard remains active. The plan records effective settings per profile, and results and plot labels identify the profile. In the graphical Command Builder, select **Multi-config suite** and enter space-separated YAML names; the top single-profile selector is ignored in this mode. Existing single-profile suites are unchanged in usage.
 
 
 ```bash
