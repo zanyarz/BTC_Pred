@@ -4,6 +4,7 @@ from architectures.attention_unified import (
     UnifiedSelfAttention,
     UnifiedCrossAttention
 )
+from architectures.gata import GATA
 
 
 def build_model(n_features, cfg):
@@ -31,14 +32,19 @@ def build_model(n_features, cfg):
         activation=cfg.activation
     )
 
+    shared_self = UnifiedSelfAttention(
+        num_heads=cfg.heads,
+        key_dim=cfg.key_dim
+    )
+
     shared_cross = UnifiedCrossAttention(
         num_heads=cfg.heads,
         key_dim=cfg.key_dim
     )
 
-    shared_self = UnifiedSelfAttention(
-        num_heads=cfg.heads,
-        key_dim=cfg.key_dim
+    # Shared GATA mechanism
+    shared_gata = GATA(
+        temporal=(n > 1)
     )
 
     for i in range(cfg.blocks):
@@ -52,9 +58,14 @@ def build_model(n_features, cfg):
             cfg.activation_res
         )(x + x1)
 
-        x = shared_cross([x, residual])
+        x, attention_scores = shared_self(
+            x,
+            return_attention_scores=True
+        )
 
-        x = shared_self(x)
+        x = shared_gata([x, attention_scores])
+
+        x = shared_cross([x, residual])
 
     x = layers.Flatten()(x)
     x = layers.Dense(

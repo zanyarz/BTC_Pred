@@ -4,6 +4,7 @@ from architectures.attention_unified import (
     UnifiedSelfAttention,
     UnifiedCrossAttention
 )
+from architectures.sata import SATA
 
 
 def build_model(n_features, cfg):
@@ -41,6 +42,9 @@ def build_model(n_features, cfg):
         key_dim=cfg.key_dim
     )
 
+    # Shared SATA mechanism
+    shared_sata = SATA()
+
     for i in range(cfg.blocks):
 
         if i == 0:
@@ -52,7 +56,12 @@ def build_model(n_features, cfg):
             cfg.activation_res
         )(x + x1)
 
-        x = shared_self(x)
+        x, attention_scores = shared_self(
+            x,
+            return_attention_scores=True
+        )
+
+        x = shared_sata([x, attention_scores])
 
         x = shared_cross([x, residual])
 

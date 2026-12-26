@@ -6,9 +6,10 @@ from tensorflow.keras import layers
 @keras.utils.register_keras_serializable(package="BTC")
 class UnifiedSelfAttention(layers.Layer):
 
-    def __init__(self, num_heads=12, key_dim=64, **kwargs):
+    def __init__(self, num_heads=12, key_dim=64, return_attention_scores=False, **kwargs):
         super().__init__(**kwargs)
 
+        self.return_attention_scores = return_attention_scores
         self.num_heads = num_heads
         self.key_dim = key_dim
         self.projection_dim = num_heads * key_dim
@@ -70,7 +71,10 @@ class UnifiedSelfAttention(layers.Layer):
             [batch_size, seq_len, self.projection_dim]
         )
 
-        return self.output_projection(attention)
+        output = self.output_projection(attention)
+        if self.return_attention_scores:
+            return output, weights
+        return output
 
     def get_config(self):
 
@@ -78,7 +82,8 @@ class UnifiedSelfAttention(layers.Layer):
 
         config.update({
             "num_heads": self.num_heads,
-            "key_dim": self.key_dim
+            "key_dim": self.key_dim,
+            "return_attention_scores": self.return_attention_scores
         })
 
         return config
