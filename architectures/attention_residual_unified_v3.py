@@ -56,9 +56,9 @@ def build_model(n_features, cfg):
 
         merge = layers.Activation(
             cfg.activation_res
-        )(x + x1)
+        )(x + x1 + res)
 
-        x = shared_cross([merge, res])
+        x = shared_cross([x1, merge])
 
     x = layers.Flatten()(x)
     x = layers.Dense(

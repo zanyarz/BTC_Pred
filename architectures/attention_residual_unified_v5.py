@@ -50,15 +50,15 @@ def build_model(n_features, cfg):
             x1 = input_dense(x1)
             res = input_dense(res)
         else:
-            x = shared_dense(x + x1)
-            x1 = shared_dense(x + x1)
+            x = shared_dense(x)
+            x1 = shared_dense(x1)
             res = shared_dense(res)
 
         merge = layers.Activation(
             cfg.activation_res
-        )(x + x1)
+        )(x + x1 + res)
 
-        x = shared_cross([res, merge])
+        x = shared_cross([x1, merge])
 
     x = layers.Flatten()(x)
     x = layers.Dense(

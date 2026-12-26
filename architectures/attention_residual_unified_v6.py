@@ -18,7 +18,7 @@ def build_model(n_features, cfg):
     else:
         inputs = keras.Input(shape=(n, n_features))
         x1 = layers.Dense(cfg.ff_dim)(inputs)
-        res = inputs
+        res = layers.Dense(cfg.ff_dim)(inputs)
         x = inputs
 
     # Initial projection
@@ -50,15 +50,15 @@ def build_model(n_features, cfg):
             x1 = input_dense(x1)
             res = input_dense(res)
         else:
-            x = shared_dense(x + x1)
-            x1 = shared_dense(x + x1)
-            res = shared_dense(res)
+            x = shared_dense(x + x1 + res)
+            x1 = shared_dense(x + x1 + res)
+            res = shared_dense(x + x1 +res)
 
         merge = layers.Activation(
             cfg.activation_res
-        )(x + x1)
+        )(x + x1 + res)
 
-        x = shared_cross([res, merge])
+        x = shared_cross([x, merge])
 
     x = layers.Flatten()(x)
     x = layers.Dense(
