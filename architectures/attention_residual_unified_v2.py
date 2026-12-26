@@ -31,15 +31,15 @@ def build_model(n_features, cfg):
         activation=cfg.activation
     )
 
-    shared_self = UnifiedSelfAttention(
-        num_heads=cfg.heads,
-        key_dim=cfg.key_dim
-    )
-
-    #shared_cross = UnifiedCrossAttention(
+    #shared_self = UnifiedSelfAttention(
     #    num_heads=cfg.heads,
     #    key_dim=cfg.key_dim
     #)
+
+    shared_cross = UnifiedCrossAttention(
+        num_heads=cfg.heads,
+        key_dim=cfg.key_dim
+    )
 
     for i in range(cfg.blocks):
 
@@ -54,7 +54,7 @@ def build_model(n_features, cfg):
             cfg.activation_res
         )(x + x1)
 
-        x = shared_self(residual)
+        x = shared_cross([x, residual])
 
     x = layers.Flatten()(x)
     x = layers.Dense(

@@ -13,10 +13,12 @@ def build_model(n_features, cfg):
     if n == 1:
         inputs = keras.Input(shape=(n_features,))
         x1 = layers.Reshape((n_features, 1))(inputs)
+        res = layers.Reshape((n_features, 1))(inputs)
         x = layers.Reshape((n_features, 1))(inputs)
     else:
         inputs = keras.Input(shape=(n, n_features))
         x1 = layers.Dense(cfg.ff_dim)(inputs)
+        res = layers.Dense(cfg.ff_dim)(inputs)
         x = inputs
 
     # Initial projection
@@ -46,15 +48,17 @@ def build_model(n_features, cfg):
         if i == 0:
             x = input_dense(x)
             x1 = input_dense(x1)
+            res = input_dense(res)
         else:
             x = shared_dense(x + x1)
             x1 = shared_dense(x + x1)
+            res = shared_dense(res)
 
-        residual = layers.Activation(
+        merge = layers.Activation(
             cfg.activation_res
         )(x + x1)
 
-        x = shared_cross([x1, residual])
+        x = shared_cross([merge, res])
 
     x = layers.Flatten()(x)
     x = layers.Dense(
