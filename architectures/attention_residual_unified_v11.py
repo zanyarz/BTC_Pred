@@ -30,10 +30,10 @@ def build_model(n_features, cfg):
         activation=cfg.activation
     )
 
-    #shared_self = UnifiedSelfAttention(
-    #    num_heads=cfg.heads,
-    #    key_dim=cfg.key_dim
-    #)
+    shared_self = UnifiedSelfAttention(
+        num_heads=cfg.heads,
+        key_dim=cfg.key_dim
+    )
 
     shared_cross = UnifiedCrossAttention(
         num_heads=cfg.heads,
@@ -43,13 +43,17 @@ def build_model(n_features, cfg):
     for i in range(cfg.blocks):
 
         if i == 0:
-            x = input_dense(x + x1 + res)
-            x1 = input_dense(x + x1 + res)
-            res = input_dense(x + x1 + res)
+            x = input_dense(x)
+            x1 = input_dense(x1)
+            res = input_dense(res)
         else:
-            x = shared_dense(x + x1 + res)
-            x1 = shared_dense(x + x1 + res)
-            res = shared_dense(x + x1 + res)
+            x = shared_dense(x + x1)
+            x1 = shared_dense(x + x1)
+            res = shared_dense(res)
+
+        x = shared_self(x)
+        x1 = shared_self(x1)
+        res = shared_self(res)
 
         merge = layers.Activation(
             cfg.activation_res
