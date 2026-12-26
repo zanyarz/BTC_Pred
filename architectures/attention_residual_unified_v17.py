@@ -58,7 +58,7 @@ def build_model(n_features, cfg):
         x = shared_self(x)
         #res = shared_self(res)
         merge = shared_self(merge)
-        x = shared_cross([x1, merge])
+        x = shared_cross([x, merge])
 
     x = layers.Flatten()(x)
 
