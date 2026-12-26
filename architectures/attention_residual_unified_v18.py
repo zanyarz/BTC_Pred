@@ -51,12 +51,13 @@ def build_model(n_features, cfg):
             x1 = shared_dense(x + x1)
             res = shared_dense(res)
 
+        #x = shared_self(x)
+        res = shared_self(res)
+        
         merge = layers.Activation(
             cfg.activation_res
         )(x + x1 + res)
 
-        x = shared_self(x)
-        res = shared_self(res)
         merge = shared_self(merge)
         x = shared_cross([x, merge])
 
