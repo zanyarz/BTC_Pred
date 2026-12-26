@@ -3,10 +3,21 @@ from tensorflow import keras
 from tensorflow.keras import layers
 
 
-@keras.utils.register_keras_serializable(package="BTC")
+import tensorflow as tf
+from tensorflow import keras
+from tensorflow.keras import layers
+
+
+@keras.utils.register_keras_serializable(package="BTC_UA_Paper")
 class UnifiedSelfAttention(layers.Layer):
 
-    def __init__(self, num_heads=12, key_dim=64, return_attention_scores=False, **kwargs):
+    def __init__(
+        self,
+        num_heads=12,
+        key_dim=64,
+        return_attention_scores=False,
+        **kwargs
+    ):
         super().__init__(**kwargs)
 
         self.return_attention_scores = return_attention_scores
@@ -14,22 +25,20 @@ class UnifiedSelfAttention(layers.Layer):
         self.key_dim = key_dim
         self.projection_dim = num_heads * key_dim
 
-        # Single shared Q/K/V projection
+        # Single shared input/output projection
         self.shared_projection = layers.Dense(
             self.projection_dim
         )
 
     def build(self, input_shape):
 
+        if int(input_shape[-1]) != self.projection_dim:
+            raise ValueError(
+                "Fully Unified Attention requires "
+                "input_dim == num_heads * key_dim."
+            )
+
         self.shared_projection.build(input_shape)
-
-        self.output_projection = layers.Dense(
-            int(input_shape[-1])
-        )
-
-        self.output_projection.build(
-            (*input_shape[:-1], self.projection_dim)
-        )
 
         super().build(input_shape)
 
@@ -38,20 +47,24 @@ class UnifiedSelfAttention(layers.Layer):
         batch_size = tf.shape(inputs)[0]
         seq_len = tf.shape(inputs)[1]
 
-        # Q = K = V
-        u = self.shared_projection(inputs)
+        # First application of shared projection
+        q = self.shared_projection(inputs)
 
         # Separate attention heads
-        u = tf.reshape(
-            u,
+        q = tf.reshape(
+            q,
             [batch_size, seq_len,
              self.num_heads, self.key_dim]
         )
 
-        u = tf.transpose(u, [0, 2, 1, 3])
+        q = tf.transpose(q, [0, 2, 1, 3])
+
+        # Q = K = V
+        k = q
+        v = q
 
         # Scaled dot-product attention
-        scores = tf.matmul(u, u, transpose_b=True)
+        scores = tf.matmul(q, k, transpose_b=True)
 
         scores = scores * tf.math.rsqrt(
             tf.cast(self.key_dim, scores.dtype)
@@ -59,7 +72,7 @@ class UnifiedSelfAttention(layers.Layer):
 
         weights = tf.nn.softmax(scores, axis=-1)
 
-        attention = tf.matmul(weights, u)
+        attention = tf.matmul(weights, v)
 
         # Concatenate attention heads
         attention = tf.transpose(
@@ -71,9 +84,12 @@ class UnifiedSelfAttention(layers.Layer):
             [batch_size, seq_len, self.projection_dim]
         )
 
-        output = self.output_projection(attention)
+        # Second application of EXACT SAME projection
+        output = self.shared_projection(attention)
+
         if self.return_attention_scores:
             return output, weights
+
         return output
 
     def get_config(self):
@@ -83,12 +99,14 @@ class UnifiedSelfAttention(layers.Layer):
         config.update({
             "num_heads": self.num_heads,
             "key_dim": self.key_dim,
-            "return_attention_scores": self.return_attention_scores
+            "return_attention_scores":
+                self.return_attention_scores
         })
 
         return config
 
-@keras.utils.register_keras_serializable(package="BTC")
+
+@keras.utils.register_keras_serializable(package="BTC_UA_Paper")
 class UnifiedCrossAttention(layers.Layer):
 
     def __init__(self, num_heads=12, key_dim=64, **kwargs):
@@ -98,7 +116,7 @@ class UnifiedCrossAttention(layers.Layer):
         self.key_dim = key_dim
         self.projection_dim = num_heads * key_dim
 
-        # Single shared projection for X1 and X2
+        # Single shared Q/K/V/output projection
         self.shared_projection = layers.Dense(
             self.projection_dim
         )
@@ -112,15 +130,13 @@ class UnifiedCrossAttention(layers.Layer):
                 "X1 and X2 must have identical feature dimensions."
             )
 
+        if int(x1_shape[-1]) != self.projection_dim:
+            raise ValueError(
+                "Fully Unified Attention requires "
+                "input_dim == num_heads * key_dim."
+            )
+
         self.shared_projection.build(x1_shape)
-
-        self.output_projection = layers.Dense(
-            int(x1_shape[-1])
-        )
-
-        self.output_projection.build(
-            (*x1_shape[:-1], self.projection_dim)
-        )
 
         super().build(input_shape)
 
@@ -132,7 +148,7 @@ class UnifiedCrossAttention(layers.Layer):
         seq_len1 = tf.shape(x1)[1]
         seq_len2 = tf.shape(x2)[1]
 
-        # Shared projection
+        # Shared projection for both inputs
         u1 = self.shared_projection(x1)
         u2 = self.shared_projection(x2)
 
@@ -152,8 +168,13 @@ class UnifiedCrossAttention(layers.Layer):
         u1 = tf.transpose(u1, [0, 2, 1, 3])
         u2 = tf.transpose(u2, [0, 2, 1, 3])
 
+        # Q = U1, K = V = U2
+        q = u1
+        k = u2
+        v = u2
+
         # Scaled dot-product cross-attention
-        scores = tf.matmul(u1, u2, transpose_b=True)
+        scores = tf.matmul(q, k, transpose_b=True)
 
         scores = scores * tf.math.rsqrt(
             tf.cast(self.key_dim, scores.dtype)
@@ -161,7 +182,7 @@ class UnifiedCrossAttention(layers.Layer):
 
         weights = tf.nn.softmax(scores, axis=-1)
 
-        attention = tf.matmul(weights, u2)
+        attention = tf.matmul(weights, v)
 
         # Concatenate attention heads
         attention = tf.transpose(
@@ -173,7 +194,8 @@ class UnifiedCrossAttention(layers.Layer):
             [batch_size, seq_len1, self.projection_dim]
         )
 
-        return self.output_projection(attention)
+        # Reuse EXACT SAME projection for output
+        return self.shared_projection(attention)
 
     def get_config(self):
 
@@ -185,7 +207,7 @@ class UnifiedCrossAttention(layers.Layer):
         })
 
         return config
-
+    
 
 def build_model(n_features, cfg):
     n = getattr(cfg, 'lookback', 1)

@@ -20,10 +20,10 @@ def build_model(n_features, cfg):
         x = inputs
 
     # Initial projection
-    x = layers.Dense(
+    input_dense = layers.Dense(
         cfg.ff_dim,
         activation=cfg.activation
-    )(x)
+    )
 
     # Shared block parameters
     shared_dense = layers.Dense(
@@ -44,7 +44,7 @@ def build_model(n_features, cfg):
     for i in range(cfg.blocks):
 
         if i == 0:
-            x = shared_dense(x)
+            x = input_dense(x)
         else:
             x = shared_dense(x + x1)
 
@@ -52,12 +52,15 @@ def build_model(n_features, cfg):
             cfg.activation_res
         )(x + x1)
 
-        x = shared_self(x)
+        x = shared_self(residual)
 
         x = shared_cross([x, residual])
 
-    x = shared_dense(x)
     x = layers.Flatten()(x)
+    x = layers.Dense(
+        cfg.ff_dim,
+        activation=cfg.activation
+    )(x)
 
     outputs = layers.Dense(1)(x)
 
