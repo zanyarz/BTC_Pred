@@ -148,20 +148,56 @@ CLI_FIELDS = {'historical_days': 'days', 'feature_set': 'features', 'data_path':
 def list_configs():
     return sorted(p.stem for p in CONFIG_DIR.glob('*.yaml') if p.is_file())
 
-def load_config(name='main'):
+def _resolve_config(name, chain=()):
     import re
     import yaml
-    from dataclasses import asdict
-    if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
+
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', name):
         raise ValueError('Expected a configuration name, not a path')
+
+    if name in chain:
+        raise ValueError(
+            'Circular configuration inheritance: '
+            + ' -> '.join((*chain, name))
+        )
+
     path = CONFIG_DIR / (name + '.yaml')
+
+    if not path.is_file():
+        raise ValueError(f'Configuration not found: {name}')
+
     raw = path.read_text(encoding='utf-8')
+
     try:
         values = yaml.safe_load(raw)
     except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid YAML: {exc}") from exc
+        raise ValueError(f"Invalid YAML in {name}: {exc}") from exc
+
     if not isinstance(values, dict):
         raise ValueError('Configuration must be a YAML mapping')
+
+    if 'extends' not in values:
+        return values, raw
+
+    parent = values.pop('extends')
+
+    inherited, _ = _resolve_config(
+        parent,
+        (*chain, name)
+    )
+
+    merged = {**inherited, **values}
+
+    return merged, yaml.safe_dump(
+        merged,
+        sort_keys=False
+    )
+
+
+def load_config(name='main'):
+    from dataclasses import asdict
+
+    values, raw = _resolve_config(name)
     defaults = asdict(Config())
     unknown = values.keys() - defaults.keys()
     if unknown:

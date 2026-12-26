@@ -31,7 +31,7 @@ activation_res: relu
 # Training
 loss: mae
 batch_size: 128
-epochs: 200
+epochs: 100
 patience: 50
 shuffle: true
 

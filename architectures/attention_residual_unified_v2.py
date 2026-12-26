@@ -20,21 +20,19 @@ def build_model(n_features, cfg):
         x = layers.Dense(
             cfg.ff_dim,
             activation=cfg.activation
-        )(x)
-
+        )(x + x1 if i > 0 else x)
+    
         residual = layers.Activation(cfg.activation_res)(x + x1)
-
-        x = UnifiedSelfAttention(
-            num_heads=cfg.heads,
-            key_dim=cfg.key_dim
-        )(residual)
-
-        residual = layers.Activation(cfg.activation_res)(x + x1)
-
+    
         x = UnifiedCrossAttention(
             num_heads=cfg.heads,
             key_dim=cfg.key_dim
         )([x, residual])
+
+        x = UnifiedSelfAttention(
+            num_heads=cfg.heads,
+            key_dim=cfg.key_dim
+        )(x)
 
     x = layers.Flatten()(x)
     x = layers.Dense(cfg.ff_dim, activation=cfg.activation)(x)
