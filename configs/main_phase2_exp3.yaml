@@ -23,7 +23,7 @@ seed: 42
 model: attention_residual_unified
 heads: 8
 key_dim: 16
-blocks: 2
+blocks: 4
 ff_dim: 128
 activation: elu
 activation_res: relu

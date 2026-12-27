@@ -22,9 +22,9 @@ seed: 42
 # Model architecture
 model: attention_residual_unified
 heads: 8
-key_dim: 8
-blocks: 4
-ff_dim: 64
+key_dim: 32
+blocks: 2
+ff_dim: 256
 activation: elu
 activation_res: relu
 
