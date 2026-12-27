@@ -22,11 +22,11 @@ seed: 42
 # Model architecture
 model: attention_residual_unified
 heads: 8
-key_dim: 16
-blocks: 2
-ff_dim: 128
+key_dim: 8
+blocks: 4
+ff_dim: 64
 activation: elu
-activation_res: relu
+activation_res: tanh
 
 # Training
 loss: mae
