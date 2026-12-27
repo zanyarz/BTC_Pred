@@ -20,7 +20,7 @@ seed: 42
 # ============================================================
 
 # Model architecture
-model: attention_residual_unified
+model: attention_residual_unified_v76
 heads: 8
 key_dim: 32
 blocks: 4
