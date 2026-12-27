@@ -113,4 +113,41 @@ Ranked by validation price MAE (USD), ascending. Parameter counts are reported f
 
 ## Phase 2
 
-Pending experimental results.
+### Selected Architectures
+
+The top 34 Phase 1 architectures (all below 20,000 parameters) are shortlisted, excluding the four marked depth sensitive (V42, V44, V51 and V53). The remaining 30 candidates retain their original Phase 1 ranks and metrics. Selection does not establish depth independence.
+
+| Phase 1 Rank | Architecture Version | Phase 1 Parameters | Phase 1 Validation MAE (USD) | Depth Sensitive |
+| ---: | :--- | ---: | ---: | :---: |
+| 1 | V76 | 19,457 | 53.9930 | — |
+| 2 | V86 | 19,457 | 54.0046 | — |
+| 3 | V87 | 19,457 | 54.0078 | — |
+| 4 | V85 | 19,457 | 54.0116 | — |
+| 6 | V80 | 19,457 | 54.0510 | — |
+| 7 | V40 | 19,457 | 54.0585 | — |
+| 8 | V81 | 19,457 | 54.1703 | — |
+| 9 | V83 | 19,457 | 54.1708 | — |
+| 11 | V78 | 19,457 | 54.2218 | — |
+| 12 | V52 | 19,457 | 54.2237 | — |
+| 13 | V82 | 19,457 | 54.2298 | — |
+| 14 | V77 | 19,457 | 54.2812 | — |
+| 16 | V79 | 19,457 | 54.3151 | — |
+| 17 | V84 | 19,457 | 54.3188 | — |
+| 18 | V45 | 19,457 | 54.3191 | — |
+| 20 | V75 | 19,457 | 54.3880 | — |
+| 21 | V46 | 19,457 | 54.4751 | — |
+| 22 | V49 | 19,457 | 54.5405 | — |
+| 23 | V50 | 19,457 | 54.5418 | — |
+| 24 | V54 | 19,457 | 54.5432 | — |
+| 25 | V56 | 19,457 | 54.5485 | — |
+| 26 | V37 | 19,457 | 54.5605 | — |
+| 27 | V43 | 19,457 | 54.5749 | — |
+| 28 | V47 | 19,457 | 54.5860 | — |
+| 29 | V34 | 19,457 | 54.6279 | — |
+| 30 | V41 | 19,457 | 54.6667 | — |
+| 31 | V48 | 19,457 | 54.7460 | — |
+| 32 | V73 | 19,969 | 54.7984 | — |
+| 33 | V55 | 19,457 | 54.7995 | — |
+| 34 | V70 | 19,969 | 54.9019 | — |
+
+Phase 2 experimental results pending.
