@@ -14,8 +14,7 @@ def build_model(n_features, cfg):
         x = x1 = layers.Reshape((n_features, 1))(inputs)
     else:
         inputs = keras.Input(shape=(n, n_features))
-        x1 = layers.Dense(cfg.ff_dim)(inputs)
-        x = inputs
+        x1 = x = inputs
 
     # Initial projection
     input_dense = layers.Dense(
