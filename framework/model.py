@@ -29,6 +29,13 @@ class SelfAttention(layers.Layer):
 @on_device('model construction')
 def create_model(n_features, cfg):
     model = get_builder(cfg.model)(n_features, cfg)
+    if cfg.loss == 'cvpsl':
+        last = model.layers[-1]
+        if not isinstance(last, layers.Dense) or last.units != 1 or len(model.outputs) != 1:
+            raise ValueError('CVPSL requires a single final Dense(1) output')
+        settings = last.get_config()
+        settings['units'] = 2
+        model = keras.Model(model.inputs, layers.Dense.from_config(settings)(last.input), name=model.name)
     model.compile(optimizer=make_optimizer(cfg), loss=get_loss(cfg.loss), metrics=['mae'])
     return model
 

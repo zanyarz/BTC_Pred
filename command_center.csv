@@ -71,7 +71,7 @@ number,description,command
 70,Train with Quantile (tau 0.75) loss,python main.py --config main --from-scratch --loss quantile --exp-name quantile_test
 71,Train with Cauchy (c 0.1) loss,python main.py --config main --from-scratch --loss cauchy --exp-name cauchy_test
 72,Compare two losses in a quick validation suite,python main.py --config main --suite --suite-losses mse mae --epochs 3 --warmup-epochs 0 --exp-name loss_smoke
-73,Compare all nine losses on a fixed profile,python main.py --config main --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
+73,Compare all ten losses on a fixed profile,python main.py --config main --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy cvpsl --exp-name run02
 74,Compare losses across multiple seeds with calibration,python main.py --config main --suite --suite-losses mse huber --suite-seeds 42 43 44 --suite-calibrate --exp-name loss_seed
 75,Compare features normalization seeds and losses,python main.py --config main --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 --suite-losses mse mae --exp-name full_grid
 76,Train with MAE-based model selection,python main.py --config main --from-scratch --checkpoint-monitor val_mae --early-stopping-monitor val_mae
@@ -207,3 +207,4 @@ number,description,command
 206,Offline RL scheduler smoke,python main.py --config main --from-scratch --lr-scheduler reinforcement --epochs 3 --warmup-epochs 0
 207,Learned live fusion RL scheduler,python main.py --config main --live-ensemble --ensemble-method learned --online-lr-scheduler reinforcement
 208,Online ensemble RL scheduler,python main.py --config main --live-ensemble-online --ensemble-method learned --online-scope both --online-lr-scheduler reinforcement
+209,Train with CVPSL price and volume loss,python main.py --config main --from-scratch --loss cvpsl --checkpoint-monitor val_loss --exp-name cvpsl_test

@@ -21,6 +21,19 @@ def reconstruct(current, y, target):
     raise ValueError('Unknown target')
 
 
+def price_output(raw):
+    raw = np.asarray(raw)
+    return raw[..., 0] if raw.ndim >= 2 else raw
+
+
+def scale_targets(y, scaling):
+    y = np.asarray(y, dtype='float64')
+    if 'volume_scale' in scaling:
+        return ((y - [scaling['center'], scaling['volume_center']]) /
+                [scaling['scale'], scaling['volume_scale']]).astype('float32')
+    return ((y - scaling['center']) / scaling['scale']).astype('float32')
+
+
 def prepare_dataset(df,cfg,saved=None):
     h=cfg.horizon; n=len(df)
     if not np.all(np.diff(df.Timestamp.to_numpy())==60): raise ValueError('Irregular timestamps')
@@ -30,6 +43,10 @@ def prepare_dataset(df,cfg,saved=None):
     now=c[:-h]; future=c[h:]
     targets={'absolute':lambda:future,'difference':lambda:future-now,'return':lambda:future/now-1,'log_return':lambda:np.log(future/now)}
     y=targets[cfg.target](); valid=valid_ends(x[:-h],cfg)&np.isfinite(y)
+    if cfg.loss == 'cvpsl':
+        volume = df.Volume.to_numpy()[h:]
+        valid &= np.isfinite(volume) & (volume >= 0)
+        y = np.column_stack((y, volume))
     idx=np.arange(n-h)
     groups=[idx[valid&(idx>=lo)&(idx+h<hi)] for lo,hi in [(0,a),(a,b),(b,n)]]
     if any(len(g)==0 for g in groups): raise ValueError('Empty partition; increase history or reduce horizon')

@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from framework.losses import choose_fusion_loss, list_losses
+from framework.losses import choose_fusion_loss, FUSION_LOSS_NAMES
 
 class FusionLossSelection(unittest.TestCase):
     def test_noninteractive(self):
@@ -10,7 +10,7 @@ class FusionLossSelection(unittest.TestCase):
         with patch('builtins.input', return_value=''):
             self.assertEqual(choose_fusion_loss(True), 'mse')
     def test_all_losses(self):
-        for i, name in enumerate(list_losses(), 1):
+        for i, name in enumerate(FUSION_LOSS_NAMES, 1):
             with patch('builtins.input', side_effect=['y', str(i)]), patch('builtins.print'):
                 self.assertEqual(choose_fusion_loss(True), name)
     def test_invalid_retry(self):

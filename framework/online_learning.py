@@ -9,6 +9,7 @@ from pathlib import Path
 from framework.live import candles,make_features,reconstruct,forecast_chart,draw,ask_analytics,ask_price_api,load_price_apis,fetch_chart_price
 from framework.registry import read,digest
 from framework.data_loader import load_data,COLUMNS
+from framework.dataset import scale_targets
 from framework.online_scheduler import DEFAULTS as LR_DEFAULTS, options, validate, initial, observe, advance, reinforcement_advance
 
 
@@ -25,8 +26,10 @@ def samples(frame,e):
     x=((f.to_numpy()-e.meta['center'])/np.asarray(e.meta['scale'])).astype('float32')
     h=e.cfg.horizon; c=frame.Close.to_numpy(); a,b=c[:-h],c[h:]
     y={'absolute':lambda:b,'difference':lambda:b-a,'return':lambda:b/a-1,'log_return':lambda:np.log(b/a)}[e.cfg.target]()
-    y=((y-e.scale['center'])/e.scale['scale']).astype('float32')
-    valid=valid_ends(x[:-h],e.cfg)&np.isfinite(y)
+    if 'volume_scale' in e.scale:
+        y=np.column_stack((y,frame.Volume.to_numpy()[h:]))
+    y=scale_targets(y,e.scale)
+    valid=valid_ends(x[:-h],e.cfg)&(np.isfinite(y).all(axis=1) if y.ndim==2 else np.isfinite(y))
     return x,windows(x,np.flatnonzero(valid),e.cfg),y[valid],(frame.Timestamp.to_numpy()[h:]+60)[valid]
 
 
@@ -294,7 +297,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
     import copy, requests, tensorflow as tf
     from types import SimpleNamespace
     from tensorflow import keras
-    from framework.losses import register_losses, choose_fusion_loss, list_losses
+    from framework.losses import register_losses, choose_fusion_loss, FUSION_LOSS_NAMES
     register_losses()
     from framework.async_training import TrainingWorker
     from framework.live import fetch_developing, append
@@ -331,7 +334,7 @@ def run_online(experts,horizon,run,args,method='individual',strategy=None):
         poll=state.get('live_poll_seconds',5); grace=state.get('candle_grace_seconds',5)
         if method=='learned':
             fusion_loss=(state.get('objectives', {}).get('fusion') or {}).get('loss', 'mse')
-            if fusion_loss not in list_losses(): raise ValueError('Unknown saved fusion loss')
+            if fusion_loss not in FUSION_LOSS_NAMES: raise ValueError('Unknown saved fusion loss')
             run.save('fusion_objective.json', {'loss': fusion_loss})
         frame=load_data(folder/'dataset.csv',None)[COLUMNS]; fs=state['fs']
     else:

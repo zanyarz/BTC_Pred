@@ -5,7 +5,7 @@ import numpy as np
 import tensorflow as tf
 from tensorflow import keras
 from framework.model import create_model, get_builder
-from framework.dataset import reconstruct
+from framework.dataset import reconstruct, price_output, scale_targets
 from framework.optimization import training_callbacks, callback_state, restore_callback
 from framework.registry import read, digest
 
@@ -29,15 +29,20 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
             raise ValueError('Nonfinite training or validation data')
     # Fit target scaling on training data only; preserve parent scaling on resume.
     train_y = tr.y.astype('float64')
-    center = float(train_y.mean()) if cfg.target == 'absolute' else 0.0
-    scale = float(train_y.std())
+    price_y = price_output(train_y)
+    center = float(price_y.mean()) if cfg.target == 'absolute' else 0.0
+    scale = float(price_y.std())
     scale = (scale if scale > 1e-12 else 1.0) if cfg.target == 'absolute' else max(scale, 1e-12)
+    scaling = {'scale':scale, 'center':center, 'target':cfg.target}
+    if cfg.loss == 'cvpsl':
+        volume = train_y[:, 1]
+        scaling.update(volume_center=float(volume.mean()), volume_scale=float(volume.std()) if volume.std()>1e-12 else 1.0)
     if parent is not None:
-        saved = read(parent/'target_scaling.json')
-        center, scale = saved['center'], saved['scale']
-    run.save('target_scaling.json', {'scale':scale, 'center':center, 'target':cfg.target})
-    train_target = ((tr.y.astype('float64') - center) / scale).astype('float32')
-    val_target = ((va.y.astype('float64') - center) / scale).astype('float32')
+        scaling = read(parent/'target_scaling.json')
+        center, scale = scaling['center'], scaling['scale']
+    run.save('target_scaling.json', scaling)
+    train_target = scale_targets(tr.y, scaling)
+    val_target = scale_targets(va.y, scaling)
     if parent is not None:
         get_builder(cfg.model)  # Register architecture custom layers before loading.
     state = None
@@ -85,7 +90,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
                 raise FloatingPointError('Nonfinite epoch metrics')
     # Evaluate the inherited checkpoint on the exact current validation split.
     def price_mae(m):
-        pred = device_call('forecast inference', m.predict, va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
+        pred = price_output(device_call('forecast inference', m.predict, va.X, batch_size=cfg.batch_size, verbose=0)).astype('float64')*scale + center
         price = reconstruct(va.current, pred, cfg.target)
         if not np.isfinite(price).all():
             raise FloatingPointError('Nonfinite reconstructed prices')
@@ -177,7 +182,7 @@ def train_model(parts, cfg, run, parent=None, fine_tune=False):
     cumulative = pd.read_csv(run.path/'training_history.csv')
     model = keras.models.load_model(run.path/'best.keras')
     model.save(run.path/'model.keras')
-    pred = device_call('forecast inference', model.predict, va.X, batch_size=cfg.batch_size, verbose=0).reshape(-1).astype('float64')*scale + center
+    pred = price_output(device_call('forecast inference', model.predict, va.X, batch_size=cfg.batch_size, verbose=0)).astype('float64')*scale + center
     price = reconstruct(va.current, pred, cfg.target)
     if not np.isfinite(price).all(): raise FloatingPointError('Nonfinite reconstructed prices')
     mae = float(np.mean(np.abs(price-va.future)))

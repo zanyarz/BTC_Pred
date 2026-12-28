@@ -27,7 +27,7 @@ class SuiteTests(unittest.TestCase):
     def test_loss_grid(self):
         from framework.losses import LOSS_NAMES
         cases = grid(['extended_price'], ['standard'], [42, 43], LOSS_NAMES)
-        self.assertEqual(len(cases), 18)
+        self.assertEqual(len(cases), 20)
         self.assertEqual({case[3] for case in cases}, set(LOSS_NAMES))
         self.assertEqual(len(grid(['extended_price'], ['standard'], [42], ['mse', 'mse'])), 1)
 

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from framework.registry import read, digest
 from framework.data_loader import load_data
-from framework.dataset import prepare_dataset, reconstruct
+from framework.dataset import prepare_dataset, reconstruct, price_output
 
 
 def split_rows(frame, horizon):
@@ -78,7 +78,7 @@ def heldout_rows(root, experts, horizon):
         saved = read(folder/'partitions.json')['test']
         if list(p.X.shape)!=saved['shape'] or int(p.issue_time[0])!=saved['first_issue'] or int(p.target_time[-1])!=saved['last_target']:
             raise ValueError(f'Held-out partition mismatch: {e.id}')
-        raw = predict_batches(e.model, p.X, batch_size=256).reshape(-1)
+        raw = price_output(predict_batches(e.model, p.X, batch_size=256))
         if len(raw)!=len(p.current):
             raise ValueError('Unexpected expert output shape')
         pred = reconstruct(p.current,raw*e.scale['scale']+e.scale['center'],e.cfg.target)

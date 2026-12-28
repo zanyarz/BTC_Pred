@@ -2,7 +2,7 @@
 from framework.device import device_call, device_scope, on_device
 import numpy as np
 import pandas as pd
-from framework.dataset import reconstruct
+from framework.dataset import reconstruct, price_output
 
 
 def metrics(current, actual, predicted, horizon=1, seed=42):
@@ -25,9 +25,13 @@ def metrics(current, actual, predicted, horizon=1, seed=42):
 
 
 def evaluate(model, part, cfg, scaling, run, split):
-    y=device_call('forecast inference', model.predict, part.X,batch_size=cfg.batch_size,verbose=0).reshape(-1).astype('float64')*scaling['scale'] + scaling['center']
+    raw=device_call('forecast inference', model.predict, part.X,batch_size=cfg.batch_size,verbose=0)
+    y=price_output(raw).astype('float64')*scaling['scale'] + scaling['center']
     pred=reconstruct(part.current,y,cfg.target)
     report=metrics(part.current,part.future,pred,cfg.horizon,cfg.seed)
+    if 'volume_scale' in scaling:
+        volume = np.asarray(raw)[:,1]*scaling['volume_scale']+scaling['volume_center']
+        report['volume_mae'] = float(np.mean(np.abs(volume-part.y[:,1])))
     report['split']=split
     run.save('evaluation.json',report)
     frame=pd.DataFrame({'issue_utc':pd.to_datetime(part.issue_time,unit='s',utc=True),'target_utc':pd.to_datetime(part.target_time,unit='s',utc=True),'current':part.current,'actual':part.future,'predicted':pred,'persistence':part.current})

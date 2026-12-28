@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from framework.losses import LOSS_NAMES
+from framework.losses import LOSS_NAMES, FUSION_LOSS_NAMES
 
 ROOT = Path(__file__).resolve().parent
 
@@ -98,7 +98,7 @@ class Config:
         if self.rl_trade_minutes is not None and (type(self.rl_trade_minutes) is not int or self.rl_trade_minutes < 1): raise ValueError('Invalid trading interval')
         if any(type(v) is not int or v < 1 for v in (self.live_poll_seconds,self.trading_feature_warmup,self.fusion_epochs,self.fusion_batch_size)) or not 0 <= self.candle_grace_seconds < 60 or self.fusion_patience < 0: raise ValueError('Invalid timing or fusion settings')
         if not 0 < self.trading_train_fraction < 1 or not 0 <= self.rl_gamma <= 1 or not math.isfinite(self.rl_state_threshold) or self.rl_state_threshold < 0: raise ValueError('Invalid trading or RL settings')
-        if self.fusion_loss not in LOSS_NAMES: raise ValueError('Invalid fusion loss')
+        if self.fusion_loss not in FUSION_LOSS_NAMES: raise ValueError('Invalid fusion loss')
         for key, choices in {'ensemble_strategy':('architectural','temporal','hybrid'),'ensemble_method':('mean','learned'),'online_scope':('experts','fusion','both'),'deep_input_mode':('market','forecast','hybrid'),'online_method':('incremental','epoch')}.items():
             value=getattr(self,key)
             if value is not None and value not in choices: raise ValueError(f'Invalid {key}')

@@ -1,4 +1,4 @@
-# BTC OHLCV Research Framework (with Unified Attention) — V12.5
+# BTC OHLCV Research Framework (with Unified Attention) — V12.6
 
 ![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
 
@@ -129,9 +129,9 @@ From raw market data to continuously adapting deep learning models — one integ
 - **Data acquisition & management** — automated historical dataset download, market data updates, immutable snapshots and dataset provenance.
 - **Feature engineering & preprocessing** — five feature sets, three normalization modes, four target formulations, configurable forecast horizons and optional causal temporal lookback.
 - **Architecture research** — plug-and-play Keras architectures with automatic discovery, Unified Self-Attention, Unified Cross-Attention, residual attention architectures and configurable depth, width and activations.
-- **Loss & optimization research** — nine selectable loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
+- **Loss & optimization research** — ten selectable expert loss functions, Adam/AdamW, learning-rate scheduling, warmup, gradient clipping and early stopping.
 - **Offline training & evaluation** — fresh training, model loading, continued training, offline continual learning on updated snapshots, chronological validation/testing, persistence baselines and forecast calibration.
-- **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and nine-loss experiment grids with reproducible validation comparisons.
+- **Automated experimentation** — YAML profiles, CLI overrides, automated YAML-profile, feature, normalization, seed and ten-loss expert experiment grids with reproducible validation comparisons.
 - **Automated experiment sifting** — five selectable validation ranking criteria, interactive top 25%, 50% or 75% retention and confirmed pruning exclusively within offline experiments.
 - **Live forecasting** — individual model inference, automatic live calibration, timestamp-aligned predictions and interactive dashboards.
 - **Ensemble intelligence** — mean and learned fusion across architectural, temporal and hybrid expert strategies.
@@ -194,7 +194,7 @@ After cloning the repository, install and activate the appropriate environment (
 | Forecast horizon | Configurable positive integer in minutes |
 | Forecasting context | YAML `lookback`; feature-token attention at 1, causal chronological observation tokens above 1 for supported architectures |
 | Architecture research | Automatically discovered forecasting architectures and configurable YAML profiles |
-| Loss research | Nine selectable loss functions |
+| Loss research | Ten selectable expert loss functions |
 | Neural optimization | Adam and AdamW, weight decay, gradient clipping, warmup and early stopping |
 | Offline learning-rate scheduling | None, plateau, cosine and reinforcement |
 | Model selection and evaluation | Chronological validation/test, persistence comparison, calibration and forecast diagnostics |
@@ -556,7 +556,7 @@ Exact model IDs select saved configurations unless explicitly overridden; incomp
 
 ### 3.5. Loss functions and optimization
 
-Let `e = y_true - y_pred` in the model's target space. For offline forecasting experts, all nine losses are selected through `--loss` or YAML `loss`. Existing profiles without a loss field default to MSE.
+Let `e = y_true - y_pred` in the model's target space. For offline forecasting experts, all ten losses are selected through `--loss` or YAML `loss`. Existing profiles without a loss field default to MSE.
 
 | Loss identifier | Objective |
 |---|---|
@@ -569,6 +569,9 @@ Let `e = y_true - y_pred` in the model's target space. For offline forecasting e
 | `power` | Mean absolute error raised per sample to power 1.5 |
 | `quantile` | Pinball loss, tau = 0.75 |
 | `cauchy` | Cauchy, scale = 0.1 |
+| `cvpsl` | Combined Volume + Price Squared Loss: (price MAE + volume MAE)² |
+
+CVPSL uses two outputs (price target, volume of the one-minute candle at the forecast horizon), independently scaled using training data. Existing architectures are adapted centrally; legacy checkpoints and scalar price interfaces remain unchanged. Online expert training uses completed candle pairs, not developing volume as a label. Select `checkpoint_monitor: val_loss` to rank by CVPSL; monitor defaults are unchanged. CVPSL is an expert objective, not a scalar fusion objective.
 
 Huber and Cauchy thresholds apply to the model target scale, not USD. Quantile estimates an upper conditional quantile rather than a conditional mean. These fixed parameters are experimental, not optimized. Compare all models using common out-of-sample metrics, not raw loss values.
 
@@ -603,10 +606,10 @@ This trains four fresh models using the selected architecture profiles and produ
 python main.py --config main --suite --suite-features relative_price extended_price --suite-normalizations standard robust --suite-seeds 42 43 44
 ```
 
-Compare all nine training objectives with a fixed architecture and profile:
+Compare all ten training objectives with a fixed architecture and profile:
 
 ```bash
-python main.py --config main --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy --exp-name run02
+python main.py --config main --suite --suite-losses mse mae combined_squared combined_linear huber log_cosh power quantile cauchy cvpsl --exp-name run02
 ```
 
 Combine dimensions as needed:
@@ -834,8 +837,8 @@ The command builder leaves the trading interval blank by default: all four tradi
 
 | Workflow | Selection |
 |---|---|
-| Offline expert training | `--loss` or forecasting YAML `loss` (nine choices) |
-| Offline suite | `--suite-losses` (nine choices; omitted inherits configured loss) |
+| Offline expert training | `--loss` or forecasting YAML `loss` (ten choices) |
+| Offline suite | `--suite-losses` (ten choices; omitted inherits configured loss) |
 | Load/resume expert | Saved loss; changing it requires fresh training |
 | Individual/ensemble/adaptive online expert | Inherits saved expert loss |
 | Fresh learned standard/online/adaptive ensemble | Forecasting YAML `fusion_loss` (nine choices; MSE default) |
@@ -1058,6 +1061,7 @@ Stop all training, live and ensemble processes before sifting; there is no globa
 
 ## Latest Version History
 
+- **V12.6** — CVPSL dual-target expert training, independent volume scaling, price-only downstream interfaces and unchanged monitor defaults.
 - **V12.5** — Execution-ordered Command Builder, standalone diagnostic exclusions, expanded operation controls and corrected canonical fusion-loss reference. CLI diagnostics and learning implementations retained.
 
 - **V12.4** — Added a comparative research framework capability matrix, reference frameworks, related scientific research and comparative research positioning. Documentation-only release; no runtime or configuration changes.

@@ -12,7 +12,7 @@ from main_command_builder import DEFAULTS, build_command
 class LossConfigTests(unittest.TestCase):
     def test_defaults_and_choices(self):
         self.assertEqual(Config().loss, 'mse')
-        self.assertEqual(list_losses(), ['mse', 'mae', 'combined_squared', 'combined_linear', 'huber', 'log_cosh', 'power', 'quantile', 'cauchy'])
+        self.assertEqual(list_losses(), ['mse', 'mae', 'combined_squared', 'combined_linear', 'huber', 'log_cosh', 'power', 'quantile', 'cauchy', 'cvpsl'])
         self.assertEqual(get_loss('mse'), 'mse')
         self.assertEqual(get_loss('mae'), 'mae')
         with self.assertRaises(ValueError): Config(loss='unknown')
@@ -93,7 +93,7 @@ class LossRuntimeTests(unittest.TestCase):
         from tensorflow import keras
         x = np.array([[1.], [2.]], dtype='float32')
         y = np.array([1., 2.], dtype='float32')
-        for name in list_losses()[3:]:
+        for name in list_losses()[3:-1]:
             with self.subTest(loss=name), tempfile.TemporaryDirectory() as tmp:
                 model = keras.Sequential([keras.Input((1,)), keras.layers.Dense(1)])
                 model.compile(optimizer='adam', loss=get_loss(name), metrics=['mae'])

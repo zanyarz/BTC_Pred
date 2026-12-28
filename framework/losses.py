@@ -1,7 +1,8 @@
 """Central loss selection; importing configuration does not require TensorFlow."""
 
 LOSS_NAMES = ('mse', 'mae', 'combined_squared', 'combined_linear', 'huber',
-              'log_cosh', 'power', 'quantile', 'cauchy')
+              'log_cosh', 'power', 'quantile', 'cauchy', 'cvpsl')
+FUSION_LOSS_NAMES = tuple(n for n in LOSS_NAMES if n != 'cvpsl')
 
 
 def list_losses():
@@ -47,14 +48,31 @@ def cauchy_loss(y_true, y_pred):
     return tf.reduce_mean(0.5 * tf.square(c) * tf.math.log1p(tf.square(e / c)))
 
 
+def volume_loss(y_true, y_pred):
+    import tensorflow as tf
+    return tf.reduce_mean(tf.abs(y_true[..., 1] - y_pred[..., 1]))
+
+
+def cvpsl(y_true, y_pred):
+    import tensorflow as tf
+    y_true = tf.cast(y_true, y_pred.dtype)
+    tf.debugging.assert_equal(tf.shape(y_true), tf.shape(y_pred))
+    tf.debugging.assert_equal(tf.shape(y_pred)[-1], 2)
+    price = tf.reduce_mean(tf.abs(y_true[..., 0] - y_pred[..., 0]))
+    return tf.square(price + volume_loss(y_true, y_pred))
+
+
 def register_losses():
     from tensorflow import keras
-    for loss in (combined_squared, combined_linear, power_loss, quantile_loss, cauchy_loss):
+    for loss in (combined_squared, combined_linear, power_loss, quantile_loss, cauchy_loss, cvpsl):
         keras.utils.register_keras_serializable(package='BTC_Pred')(loss)
 
 
 def get_loss(name):
     match name:
+        case 'cvpsl':
+            register_losses()
+            return cvpsl
         case 'mse':
             return 'mse'
         case 'mae':
@@ -94,7 +112,7 @@ def choose_fusion_loss(interactive=None):
     print('The default ensemble fusion loss is MSE.')
     if input('Would you like to see a list of available loss functions? [y/N]: ').strip().lower() not in ('y', 'yes'):
         return 'mse'
-    names = list_losses()
+    names = list(FUSION_LOSS_NAMES)
     for i, name in enumerate(names, 1):
         print(f'{i}. {name}')
     while True:

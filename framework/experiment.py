@@ -103,7 +103,7 @@ class Experiment:
         if self.resume_id is not None:
             self.logger.info('Resuming experiment %s', self.path)
             return self
-        self.save('config.json', {'framework_version':'9.9','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, 'lineage_id':self.lineage_id, 'parent_id':self.parent_id, 'created_utc':self.started, **asdict(self.cfg)})
+        self.save('config.json', {'framework_version':'12.6','config_profile':self.profile_name,'train':self.train,'experiment_id':self.id,'prepare':self.prepare, 'exp_name':self.exp_name, 'lineage_id':self.lineage_id, 'parent_id':self.parent_id, 'created_utc':self.started, **asdict(self.cfg)})
         if self.profile_yaml is not None:
             (self.path / 'config_source.yaml').write_text(self.profile_yaml, encoding='utf-8')
         self.save('environment.json', {'python':sys.version,'platform':platform.platform(),'numpy':np.__version__,'pandas':pd.__version__})
