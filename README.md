@@ -1,6 +1,6 @@
 # BTC OHLCV Research Framework (with Unified Attention) — V12.6
 
-![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.png)
+![BTC OHLCV Research Framework](figures/BTC_Pred%20Framework%20Architecture%20Infographic.pdf)
 
 An end-to-end Adaptive Deep Ensemble (Swarm) Learning Framework for reproducible Bitcoin price forecasting, architecture research, offline training and evaluation, real-time inference, ensemble learning, adaptive online training, reinforcement-learning-assisted forecasting, and offline and online classical and Deep RL trading simulation. The framework uses TensorFlow/Keras and one-minute OHLCV data, with a particular research emphasis on Unified Attention, including shared-projection self-attention and residual cross-attention implementations.
 
