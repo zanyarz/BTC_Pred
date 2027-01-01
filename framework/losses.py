@@ -59,7 +59,7 @@ def cvpsl(y_true, y_pred):
     tf.debugging.assert_equal(tf.shape(y_true), tf.shape(y_pred))
     tf.debugging.assert_equal(tf.shape(y_pred)[-1], 2)
     price = tf.reduce_mean(tf.abs(y_true[..., 0] - y_pred[..., 0]))
-    return tf.square(2*price + 2*volume_loss(y_true, y_pred))
+    return tf.square(2*price + volume_loss(y_true, y_pred))
     #return price + volume_loss(y_true, y_pred)
 
 def register_losses():
