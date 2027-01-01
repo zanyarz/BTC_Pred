@@ -150,4 +150,29 @@ The top 34 Phase 1 architectures (all below 20,000 parameters) are shortlisted, 
 | 33 | V55 | 19,457 | 54.7995 | — |
 | 34 | V70 | 19,969 | 54.9019 | — |
 
-Phase 2 experimental results pending.
+### Phase 2 findings
+
+Phase 2 investigated configuration optimization using V76, the Phase 1 validation MAE leader. The experiments varied attention head count, key dimension, feed-forward width, block count and training budget.
+
+The selected configuration is `main_phase2_exp15`:
+
+| Parameter | Value |
+| --- | --- |
+| Architecture | V76 |
+| Blocks | 2 |
+| Attention heads | 4 |
+| Key dimension | 32 |
+| Feed-forward dimension | 128 |
+| Lookback | 1 |
+| Forecast horizon | 5 minutes |
+| Loss | MAE |
+| Learning-rate scheduler | Cosine |
+| Batch size | 128 |
+| Training budget | 100 epochs |
+| Validation price MAE (USD) | 53.8488 |
+
+The selected configuration improved upon the Phase 1 V76 validation MAE of 53.9930 USD, but did not outperform the persistence reference of 53.3689 USD. Increasing architectural depth or width did not consistently improve validation MAE in the tested configurations. These findings are validation-based and do not establish independent test-set superiority.
+
+## Phase 3
+
+Although the Combined Volume–Price Squared Loss (CVPSL) represents an interesting research objective for joint price and volume learning, it did not improve validation MAE for price prediction in the conducted experiments. Whether CVPSL provides superior forecasting performance during live inference remains an open research question.
